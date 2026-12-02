@@ -1,6 +1,7 @@
 import type { DatabaseRepository } from '../database/repository.js';
 import type { Conversation, HandoffRecord, Message } from '../types/domain.js';
 import { MultiAgentOrchestrator } from '../agents/orchestrator.js';
+import { analyzeSentiment } from '../agents/sentimentAnalyzer.js';
 import { maskPersonalDataForLogs, sanitizeUserText } from '../utils/security.js';
 import { logger } from '../utils/logger.js';
 import { notifyN8NHandoff } from './integrationService.js';
@@ -11,8 +12,9 @@ export const WELCOME_MESSAGE =
 export interface SendMessageResult {
   conversation: Conversation;
   studentMessage: Message;
-  agentMessage: Message;
+  agentMessage: Message | null;
   handoff: HandoffRecord | null;
+  botSilenced: boolean;
 }
 
 export class ChatService {
@@ -81,23 +83,56 @@ export class ChatService {
 
     logger.info('Processing student message', {
       conversationId: conversation.id,
+      status: conversation.status,
       preview: maskPersonalDataForLogs(cleanContent.slice(0, 120)),
     });
 
-    // 3. Orquestra os agentes (Generalista -> Especialista -> Base de Conhecimento)
+    // REGRA CRÍTICA: Uma vez transferida para atendimento humano, NENHUM agente digital
+    // deve enviar novas mensagens automáticas nesta conversa.
+    if (conversation.status === 'awaiting_human') {
+      const sentiment = await analyzeSentiment(cleanContent, priorHistory);
+
+      await this.db.createSentimentAnalysis({
+        conversationId: conversation.id,
+        messageId: studentMessage.id,
+        sentiment: sentiment.sentiment,
+        score: sentiment.score,
+        method: sentiment.method,
+        rationale: sentiment.rationale,
+      });
+
+      const updatedConversation = await this.db.updateConversation(conversation.id, {
+        sentiment: sentiment.sentiment,
+      });
+
+      logger.info('Digital agents silenced (conversation awaiting human)', {
+        conversationId: conversation.id,
+        sentiment: sentiment.sentiment,
+      });
+
+      return {
+        conversation: updatedConversation ?? conversation,
+        studentMessage,
+        agentMessage: null,
+        handoff: null,
+        botSilenced: true,
+      };
+    }
+
+    // 3. Orquestra os agentes (Sentimento -> Escalonamento -> Generalista -> Especialista -> Base de Conhecimento)
     const orchestration = await this.orchestrator.processMessage({
       studentMessage: cleanContent,
       history: priorHistory,
       currentAgentSlug: conversation.currentAgentSlug,
     });
 
-    // 4. Registra classificação de sentimento
+    // 4. Registra classificação de sentimento detalhada
     await this.db.createSentimentAnalysis({
       conversationId: conversation.id,
       messageId: studentMessage.id,
       sentiment: orchestration.sentiment,
-      score: orchestration.confidence,
-      method: orchestration.aiMode === 'gemini' ? 'gemini' : 'heuristic',
+      score: orchestration.sentimentScore,
+      method: orchestration.sentimentMethod,
       rationale: orchestration.sentimentRationale,
     });
 
@@ -111,7 +146,6 @@ export class ChatService {
         reason: orchestration.handoffReason || 'Encaminhamento automático para atendimento humano.',
       });
 
-      // Dispara notificação opcional para N8N (não bloqueante)
       void notifyN8NHandoff({
         handoffId: handoff.id,
         conversationId: conversation.id,
@@ -170,6 +204,7 @@ export class ChatService {
       studentMessage,
       agentMessage,
       handoff,
+      botSilenced: false,
     };
   }
 }

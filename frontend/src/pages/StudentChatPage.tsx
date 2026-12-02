@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
+  Headset,
   Loader2,
   Menu,
   RefreshCw,
@@ -156,8 +157,8 @@ export function StudentChatPage() {
               messages.map((msg) => <MessageBubble key={msg.id} message={msg} />)
             )}
 
-            {/* Typing Indicator */}
-            {isSending && (
+            {/* Typing Indicator (apenas enquanto agentes digitais estão ativos) */}
+            {isSending && conversation?.status !== 'awaiting_human' && (
               <div className="animate-fade-up flex items-start gap-3">
                 <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/15 text-cyan-400">
                   <Sparkles className="h-4 w-4" />
@@ -173,6 +174,25 @@ export function StudentChatPage() {
                       Analisando intenção e consultando a base de conhecimento...
                     </span>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Banner de atendimento humano ativo (agentes digitais silenciados) */}
+            {conversation?.status === 'awaiting_human' && !isInitializing && (
+              <div className="animate-fade-up flex items-start gap-3 rounded-2xl border border-amber-500/35 bg-amber-500/10 p-4 text-xs text-amber-100">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-500/35 bg-amber-500/15 text-amber-300">
+                  <Headset className="h-4 w-4" />
+                </div>
+                <div className="space-y-1">
+                  <p className="font-semibold text-amber-200">
+                    Atendimento transferido para a equipe humana — agentes digitais pausados
+                  </p>
+                  <p className="leading-relaxed text-amber-100/80">
+                    Os assistentes virtuais não enviarão novas respostas automáticas nesta conversa. Você pode enviar
+                    informações adicionais abaixo para ficarem registradas no histórico do atendente ou iniciar uma
+                    <strong> Nova conversa</strong> no menu lateral para outro assunto.
+                  </p>
                 </div>
               </div>
             )}
@@ -231,7 +251,11 @@ export function StudentChatPage() {
                   e.target.style.height = `${Math.min(e.target.scrollHeight, 140)}px`;
                 }}
                 onKeyDown={handleKeyDown}
-                placeholder="Digite sua dúvida sobre matrícula, documentos, boletos, aulas ou notas..."
+                placeholder={
+                  conversation?.status === 'awaiting_human'
+                    ? 'Envie informações adicionais para o atendente humano (agentes digitais pausados)...'
+                    : 'Digite sua dúvida sobre matrícula, documentos, boletos, aulas ou notas...'
+                }
                 maxLength={2000}
                 disabled={isSending || isInitializing}
                 className="max-h-36 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm text-slate-100 placeholder-slate-500 outline-none disabled:opacity-50"

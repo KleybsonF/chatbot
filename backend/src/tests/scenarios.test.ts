@@ -124,13 +124,15 @@ async function runTests() {
     conversationId: started.conversation.id,
     content: 'Quais documentos preciso para fazer minha matrícula?',
   });
-  assert.equal(turn1.agentMessage.agentSlug, 'enrollment');
+  assert.equal(turn1.agentMessage?.agentSlug, 'enrollment');
+  assert.equal(turn1.botSilenced, false);
 
   const turn2 = await chatService.sendMessage({
     conversationId: started.conversation.id,
     content: 'Obrigado! Agora preciso saber como consigo a segunda via do boleto.',
   });
-  assert.equal(turn2.agentMessage.agentSlug, 'financial');
+  assert.equal(turn2.agentMessage?.agentSlug, 'financial');
+  assert.equal(turn2.conversation.sentiment, 'positive');
 
   const turn3 = await chatService.sendMessage({
     conversationId: started.conversation.id,
@@ -138,13 +140,62 @@ async function runTests() {
   });
   assert.equal(turn3.conversation.status, 'awaiting_human');
   assert.ok(turn3.handoff);
+  assert.equal(turn3.botSilenced, false);
+
+  // REGRA CRÍTICA: Após transferência para humano, agentes digitais NÃO podem mais responder!
+  const turn4AfterHandoff = await chatService.sendMessage({
+    conversationId: started.conversation.id,
+    content: 'Alô? Queria também informar meu número de matrícula 2026001.',
+  });
+  assert.equal(turn4AfterHandoff.botSilenced, true, 'Agentes digitais devem ficar silenciados após handoff');
+  assert.equal(turn4AfterHandoff.agentMessage, null, 'Nenhuma mensagem de agente digital pode ser enviada');
+  assert.equal(turn4AfterHandoff.conversation.status, 'awaiting_human');
+
+  const turn5AfterHandoff = await chatService.sendMessage({
+    conversationId: started.conversation.id,
+    content: 'Como consigo meu boleto?',
+  });
+  assert.equal(turn5AfterHandoff.botSilenced, true, 'Mesmo pergunta de boleto não deve acionar agente após handoff');
+  assert.equal(turn5AfterHandoff.agentMessage, null);
 
   const detail = await db.getConversationDetail(started.conversation.id);
   assert.ok(detail);
-  assert.equal(detail.messages.length, 7);
+  assert.equal(detail.messages.length, 9); // 1 boas-vindas + 3 turnos com bot (6) + 2 msgs aluno sem bot (2)
   assert.equal(detail.handoffs.length, 1);
-  assert.equal(detail.sentiments.length, 3);
-  console.log('[PASS] Persistência de histórico, troca de especialista, sentimento e encaminhamento humano.');
+  assert.equal(detail.sentiments.length, 5);
+  console.log('[PASS] Silenciamento total dos agentes digitais após transferência para humano + sentimento contínuo.');
+
+  // Validar gatilhos avançados de sentimento e escalonamento humano
+  const convFrustration = await chatService.startConversation({ studentName: 'Teste Frustração' });
+  const frustReply = await chatService.sendMessage({
+    conversationId: convFrustration.conversation.id,
+    content: 'Isso é um ABSURDO!! Ninguém resolve meu problema e estou sem paciência!',
+  });
+  assert.equal(frustReply.conversation.sentiment, 'negative');
+  assert.equal(frustReply.conversation.status, 'awaiting_human');
+  assert.ok(frustReply.handoff);
+
+  const convRepeatFail = await chatService.startConversation({ studentName: 'Teste Insatisfação' });
+  await chatService.sendMessage({
+    conversationId: convRepeatFail.conversation.id,
+    content: 'Como consigo meu boleto?',
+  });
+  const repeatReply = await chatService.sendMessage({
+    conversationId: convRepeatFail.conversation.id,
+    content: 'Já tentei isso e não funcionou, isso não ajudou em nada!',
+  });
+  assert.equal(repeatReply.conversation.sentiment, 'negative');
+  assert.equal(repeatReply.conversation.status, 'awaiting_human');
+  assert.ok(repeatReply.handoff);
+
+  const convLegal = await chatService.startConversation({ studentName: 'Teste Ouvidoria' });
+  const legalReply = await chatService.sendMessage({
+    conversationId: convLegal.conversation.id,
+    content: 'Vou registrar uma reclamação formal na ouvidoria e no Procon.',
+  });
+  assert.equal(legalReply.conversation.status, 'awaiting_human');
+  assert.ok(legalReply.handoff);
+  console.log('[PASS] Detecção de sentimento (negativo/positivo/neutro) e escalonamento inteligente.');
 
   // CRUD da Base de Conhecimento + artigo customizado roteado dinamicamente
   const createdKb = await db.createKnowledge({
@@ -161,8 +212,8 @@ async function runTests() {
     conversationId: convKb.conversation.id,
     content: 'Como funciona o intercâmbio internacional?',
   });
-  assert.equal(kbReply.agentMessage.agentSlug, 'academic');
-  assert.ok(kbReply.agentMessage.content.includes('intercâmbio'));
+  assert.equal(kbReply.agentMessage?.agentSlug, 'academic');
+  assert.ok(kbReply.agentMessage?.content.includes('intercâmbio'));
 
   const updatedKb = await db.updateKnowledge(createdKb.id, { published: false });
   assert.equal(updatedKb?.published, false);

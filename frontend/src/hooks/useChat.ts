@@ -178,11 +178,10 @@ export function useChat() {
       try {
         const res = await api.sendMessage(activeConv.id, content, studentName.trim() || null);
         setConversation(res.conversation);
-        setMessages((prev) => [
-          ...prev.filter((m) => m.id !== optimisticId),
-          res.studentMessage,
-          res.agentMessage,
-        ]);
+        setMessages((prev) => {
+          const base = [...prev.filter((m) => m.id !== optimisticId), res.studentMessage];
+          return res.agentMessage ? [...base, res.agentMessage] : base;
+        });
         upsertRecent(res.conversation);
       } catch (err) {
         setMessages((prev) => prev.filter((m) => m.id !== optimisticId));

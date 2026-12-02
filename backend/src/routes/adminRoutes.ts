@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDatabase } from '../database/index.js';
-import { requireAdmin } from '../middleware/authMiddleware.js';
+import { requireAdmin, type AuthenticatedRequest } from '../middleware/authMiddleware.js';
 import { runAllSevenScenarios } from '../services/diagnosticsService.js';
+import { sanitizeUserText } from '../utils/security.js';
 
 export const adminRoutes = Router();
 
@@ -75,6 +76,36 @@ adminRoutes.patch('/conversations/:id/status', async (req, res, next) => {
       }
     }
     res.json({ conversation: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const humanReplySchema = z.object({
+  content: z.string().min(1, 'Digite uma mensagem para o aluno.').max(2000),
+});
+
+adminRoutes.post('/conversations/:id/messages', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const parsed = humanReplySchema.parse(req.body);
+    const db = getDatabase();
+    const conv = await db.getConversationById(id);
+    if (!conv) {
+      res.status(404).json({ error: 'Conversa não encontrada.' });
+      return;
+    }
+
+    const message = await db.addMessage({
+      conversationId: id,
+      senderType: 'system',
+      agentSlug: null,
+      agentName: `Atendente Humano (${req.adminUser?.name || 'Equipe'})`,
+      content: sanitizeUserText(parsed.content),
+      metadata: { intent: 'resposta_humana' },
+    });
+
+    res.status(201).json({ message });
   } catch (err) {
     next(err);
   }

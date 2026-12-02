@@ -46,10 +46,11 @@ integrationRoutes.post('/waha/webhook', async (req, res, next) => {
 
     res.json({
       conversationId: result.conversation.id,
-      reply: result.agentMessage.content,
-      agentName: result.agentMessage.agentName,
+      reply: result.agentMessage?.content ?? null,
+      agentName: result.agentMessage?.agentName ?? null,
       status: result.conversation.status,
       handoffTriggered: Boolean(result.handoff),
+      botSilenced: result.botSilenced,
     });
   } catch (err) {
     next(err);

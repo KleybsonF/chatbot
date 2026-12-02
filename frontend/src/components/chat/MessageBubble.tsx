@@ -6,6 +6,7 @@ import {
   FileCheck2,
   FileText,
   GitBranch,
+  Headset,
   UserRound,
 } from 'lucide-react';
 import type { Message } from '../../types';
@@ -75,6 +76,27 @@ export function MessageBubble({ message }: { message: Message }) {
         </div>
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-700/80 bg-slate-800/80 text-slate-300">
           <UserRound className="h-4 w-4" />
+        </div>
+      </div>
+    );
+  }
+
+  if (message.senderType === 'system') {
+    return (
+      <div className="animate-fade-up flex items-start gap-3">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-emerald-500/35 bg-emerald-500/15 text-emerald-300">
+          <Headset className="h-4 w-4" />
+        </div>
+        <div className="max-w-[88%] sm:max-w-[78%] space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-emerald-500/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+              {message.agentName || 'Atendente Humano'}
+            </span>
+            <span className="text-[11px] text-slate-500">{formatTime(message.createdAt)}</span>
+          </div>
+          <div className="rounded-2xl rounded-tl-sm border border-emerald-500/30 bg-[#0C1D1B] px-4 py-3.5 text-sm text-slate-100 shadow-lg shadow-black/25">
+            <div className="space-y-1">{renderFormattedText(message.content)}</div>
+          </div>
         </div>
       </div>
     );

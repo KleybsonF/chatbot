@@ -75,8 +75,9 @@ export const api = {
     request<{
       conversation: Conversation;
       studentMessage: Message;
-      agentMessage: Message;
+      agentMessage: Message | null;
       handoff: HandoffRecord | null;
+      botSilenced?: boolean;
     }>(`/api/chat/conversations/${conversationId}/messages`, {
       method: 'POST',
       body: JSON.stringify({ content, studentName: studentName || undefined }),
@@ -120,6 +121,12 @@ export const api = {
     request<{ conversation: Conversation }>(
       `/api/admin/conversations/${id}/status`,
       { method: 'PATCH', body: JSON.stringify({ status }) },
+      true
+    ),
+  sendAdminHumanReply: (conversationId: string, content: string) =>
+    request<{ message: Message }>(
+      `/api/admin/conversations/${conversationId}/messages`,
+      { method: 'POST', body: JSON.stringify({ content }) },
       true
     ),
   listCategories: () => request<{ categories: Category[] }>('/api/admin/categories', {}, true),

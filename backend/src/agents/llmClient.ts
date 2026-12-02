@@ -8,7 +8,7 @@ export class GeminiLLMClient {
 
   constructor() {
     const apiKey = process.env.GEMINI_API_KEY?.trim();
-    this.modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    this.modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
     if (apiKey) {
       this.client = new GoogleGenAI({ apiKey });
       logger.info('Gemini API client configured', { model: this.modelName });

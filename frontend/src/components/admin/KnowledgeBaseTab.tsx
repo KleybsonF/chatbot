@@ -360,11 +360,6 @@ export function KnowledgeBaseTab() {
                         Desativado
                       </span>
                     )}
-                    {art.isDemoData && (
-                      <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-300">
-                        Demo editável
-                      </span>
-                    )}
                   </div>
                   <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                     <Clock className="h-3 w-3" />
