@@ -24,9 +24,10 @@ export async function initDatabase(overrideSqlitePath?: string): Promise<Databas
     }
     repo = new SupabaseRepository(supabaseUrl, supabaseKey);
   } else {
-    const dbPath =
-      overrideSqlitePath ??
-      path.resolve(process.cwd(), process.env.SQLITE_DB_PATH || './data/central_do_aluno.sqlite');
+    const defaultSqlitePath = process.env.VERCEL
+      ? '/tmp/central_do_aluno.sqlite'
+      : path.resolve(process.cwd(), process.env.SQLITE_DB_PATH || './data/central_do_aluno.sqlite');
+    const dbPath = overrideSqlitePath ?? defaultSqlitePath;
     repo = new SqliteRepository(dbPath);
   }
 
