@@ -129,6 +129,8 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ content }) },
       true
     ),
+  clearAllConversations: () =>
+    request<{ deletedCount: number }>('/api/admin/conversations', { method: 'DELETE' }, true),
   listCategories: () => request<{ categories: Category[] }>('/api/admin/categories', {}, true),
   listKnowledge: (params?: { categorySlug?: string; published?: string; search?: string }) => {
     const qs = new URLSearchParams();

@@ -390,6 +390,14 @@ export class SupabaseRepository implements DatabaseRepository {
     return data ? this.mapConversation(data) : null;
   }
 
+  async clearAllConversations(): Promise<number> {
+    const { count } = await this.client
+      .from('conversations')
+      .delete({ count: 'exact' })
+      .neq('id', '00000000-0000-0000-0000-000000000000');
+    return count ?? 0;
+  }
+
   async addMessage(input: {
     conversationId: string;
     senderType: SenderType;

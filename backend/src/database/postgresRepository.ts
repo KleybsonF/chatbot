@@ -531,6 +531,14 @@ export class PostgresRepository implements DatabaseRepository {
     return this.getConversationById(id);
   }
 
+  async clearAllConversations(): Promise<number> {
+    await this.pool.query('DELETE FROM sentiment_analyses');
+    await this.pool.query('DELETE FROM handoffs');
+    await this.pool.query('DELETE FROM messages');
+    const res = await this.pool.query('DELETE FROM conversations');
+    return res.rowCount ?? 0;
+  }
+
   async addMessage(input: {
     conversationId: string;
     senderType: SenderType;

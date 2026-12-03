@@ -4,7 +4,6 @@ import {
   BarChart3,
   BookMarked,
   Bot,
-  FlaskConical,
   GraduationCap,
   LogOut,
   Menu,
@@ -20,16 +19,14 @@ import { OverviewTab } from '../components/admin/OverviewTab';
 import { ConversationsTab } from '../components/admin/ConversationsTab';
 import { KnowledgeBaseTab } from '../components/admin/KnowledgeBaseTab';
 import { AgentsTab } from '../components/admin/AgentsTab';
-import { DiagnosticsTab } from '../components/admin/DiagnosticsTab';
 
-type TabKey = 'overview' | 'conversations' | 'knowledge' | 'agents' | 'diagnostics';
+type TabKey = 'overview' | 'conversations' | 'knowledge' | 'agents';
 
 const NAV_ITEMS: Array<{ key: TabKey; label: string; icon: typeof BarChart3 }> = [
   { key: 'overview', label: 'Indicadores', icon: BarChart3 },
   { key: 'conversations', label: 'Conversas', icon: MessagesSquare },
   { key: 'knowledge', label: 'Base de Conhecimento', icon: BookMarked },
   { key: 'agents', label: 'Agentes Multiagente', icon: Bot },
-  { key: 'diagnostics', label: 'Testes (7 Cenários)', icon: FlaskConical },
 ];
 
 interface AdminDashboardPageProps {
@@ -187,7 +184,6 @@ export function AdminDashboardPage({ user, onLogout }: AdminDashboardPageProps) 
             {activeTab === 'conversations' && <ConversationsTab onMutated={() => void loadHeaderData()} />}
             {activeTab === 'knowledge' && <KnowledgeBaseTab />}
             {activeTab === 'agents' && <AgentsTab />}
-            {activeTab === 'diagnostics' && <DiagnosticsTab />}
           </div>
         </main>
       </div>

@@ -578,6 +578,14 @@ export class SqliteRepository implements DatabaseRepository {
     return this.getConversationById(id);
   }
 
+  async clearAllConversations(): Promise<number> {
+    this.db.prepare('DELETE FROM sentiment_analyses').run();
+    this.db.prepare('DELETE FROM handoffs').run();
+    this.db.prepare('DELETE FROM messages').run();
+    const res = this.db.prepare('DELETE FROM conversations').run();
+    return Number(res.changes);
+  }
+
   async addMessage(input: {
     conversationId: string;
     senderType: SenderType;

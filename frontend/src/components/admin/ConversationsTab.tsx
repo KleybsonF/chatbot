@@ -9,6 +9,7 @@ import {
   Search,
   SendHorizontal,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
 import { api } from '../../services/api';
@@ -34,6 +35,27 @@ export function ConversationsTab({ onMutated }: ConversationsTabProps) {
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [humanReply, setHumanReply] = useState('');
   const [sendingHumanReply, setSendingHumanReply] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+
+  const handleClearAll = async () => {
+    if (
+      !window.confirm(
+        'Tem certeza que deseja limpar todo o histórico de conversas, mensagens e encaminhamentos? A Base de Conhecimento e os Agentes permanecerão intactos.'
+      )
+    ) {
+      return;
+    }
+    setClearingAll(true);
+    try {
+      await api.clearAllConversations();
+      setSelectedDetail(null);
+      localStorage.removeItem('ih_recent_conversations');
+      await loadList();
+      onMutated();
+    } finally {
+      setClearingAll(false);
+    }
+  };
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -141,6 +163,16 @@ export function ConversationsTab({ onMutated }: ConversationsTabProps) {
           <option value="neutral">Neutro</option>
           <option value="negative">Negativo</option>
         </select>
+
+        <button
+          type="button"
+          onClick={() => void handleClearAll()}
+          disabled={clearingAll || conversations.length === 0}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {clearingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+          Limpar histórico
+        </button>
       </div>
 
       {/* Table */}

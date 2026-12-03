@@ -37,6 +37,15 @@ adminRoutes.get('/conversations', async (req, res, next) => {
   }
 });
 
+adminRoutes.delete('/conversations', async (_req, res, next) => {
+  try {
+    const deletedCount = await getDatabase().clearAllConversations();
+    res.json({ deletedCount });
+  } catch (err) {
+    next(err);
+  }
+});
+
 adminRoutes.get('/conversations/:id', async (req, res, next) => {
   try {
     const detail = await getDatabase().getConversationDetail(String(req.params.id));

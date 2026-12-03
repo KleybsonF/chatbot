@@ -103,6 +103,7 @@ export interface DatabaseRepository {
       closedAt: string | null;
     }>
   ): Promise<Conversation | null>;
+  clearAllConversations(): Promise<number>;
 
   // Messages
   addMessage(input: {
