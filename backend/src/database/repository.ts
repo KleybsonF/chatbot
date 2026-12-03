@@ -59,7 +59,7 @@ export interface KnowledgeFilter {
 }
 
 export interface DatabaseRepository {
-  readonly driverName: 'sqlite' | 'supabase';
+  readonly driverName: 'sqlite' | 'supabase' | 'postgres';
 
   init(): Promise<void>;
 

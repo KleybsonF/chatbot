@@ -132,7 +132,7 @@ export interface SystemHealth {
   status: string;
   service: string;
   timestamp: string;
-  databaseDriver: 'sqlite' | 'supabase';
+  databaseDriver: 'sqlite' | 'supabase' | 'postgres';
   aiMode: 'gemini' | 'local-fallback';
   aiModel: string;
   integrations: {
