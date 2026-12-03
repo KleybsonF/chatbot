@@ -53,6 +53,14 @@ export function useChat() {
     });
   }, []);
 
+  const removeRecent = useCallback((id: string) => {
+    setRecentConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      saveRecentToStorage(next);
+      return next;
+    });
+  }, []);
+
   const startNewConversation = useCallback(async () => {
     setError(null);
     setLastFailedMessage(null);
@@ -82,12 +90,20 @@ export function useChat() {
         setMessages(detail.messages);
         upsertRecent(detail.conversation);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Não foi possível carregar essa conversa.');
+        const status = (err as Error & { status?: number })?.status;
+        if (status === 404) {
+          removeRecent(id);
+          setConversation(null);
+          setMessages([]);
+          setError('Esta conversa antiga não está mais disponível no servidor e foi removida do histórico local.');
+        } else {
+          setError(err instanceof Error ? err.message : 'Não foi possível carregar essa conversa.');
+        }
       } finally {
         setIsInitializing(false);
       }
     },
-    [upsertRecent]
+    [removeRecent, upsertRecent]
   );
 
   useEffect(() => {
@@ -102,28 +118,38 @@ export function useChat() {
         setAgents(agentsRes.agents);
         setHealth(healthRes);
 
+        // Sincroniza conversas salvas no localStorage com o servidor (remove IDs expirados/404)
+        // e NÃO cria uma nova conversa automaticamente até o aluno clicar em "Nova conversa" ou enviar uma mensagem.
         const stored = loadRecentFromStorage();
         if (stored.length > 0) {
-          try {
-            const detail = await api.getConversationDetail(stored[0].id);
-            if (!active) return;
-            setConversation(detail.conversation);
-            setMessages(detail.messages);
-            upsertRecent(detail.conversation);
-            setIsInitializing(false);
-            return;
-          } catch {
-            // Conversa antiga inexistente — inicia uma nova
+          const checks = await Promise.all(
+            stored.map(async (item) => {
+              try {
+                const detail = await api.getConversationDetail(item.id);
+                return detail;
+              } catch {
+                return null;
+              }
+            })
+          );
+          if (!active) return;
+
+          const validDetails = checks.filter((d): d is NonNullable<typeof d> => d !== null);
+          const validSummaries: RecentConversationSummary[] = validDetails.map((d) => ({
+            id: d.conversation.id,
+            subject: d.conversation.subject,
+            status: d.conversation.status,
+            updatedAt: d.conversation.updatedAt,
+          }));
+          saveRecentToStorage(validSummaries);
+          setRecentConversations(validSummaries);
+
+          // Mantém a última conversa aberta mesmo sem interação prévia
+          if (validDetails.length > 0) {
+            setConversation(validDetails[0].conversation);
+            setMessages(validDetails[0].messages);
           }
         }
-
-        const { conversation: created, messages: initialMessages } = await api.startConversation(
-          localStorage.getItem(STUDENT_NAME_KEY)?.trim() || null
-        );
-        if (!active) return;
-        setConversation(created);
-        setMessages(initialMessages);
-        upsertRecent(created);
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : 'Falha de conexão com a Central do Aluno.');
@@ -135,7 +161,7 @@ export function useChat() {
     return () => {
       active = false;
     };
-  }, [upsertRecent]);
+  }, []);
 
   const sendMessage = useCallback(
     async (rawText: string) => {

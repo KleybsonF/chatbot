@@ -4,6 +4,7 @@ import {
   Headset,
   Loader2,
   Menu,
+  MessageSquarePlus,
   RefreshCw,
   SendHorizontal,
   ShieldCheck,
@@ -132,18 +133,29 @@ export function StudentChatPage() {
             {/* Institutional Welcome Banner when fresh */}
             {showSuggestions && (
               <div className="rounded-2xl border border-slate-800/90 bg-gradient-to-br from-[#0D162B] via-[#0B1222] to-[#11152B] p-5 shadow-xl shadow-black/25">
-                <div className="flex items-center gap-2 text-xs font-semibold text-cyan-400">
-                  <Sparkles className="h-4 w-4" />
-                  Atendimento Inteligente Multiagente
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-cyan-400">
+                    <Sparkles className="h-4 w-4" />
+                    Atendimento Inteligente Multiagente
+                  </div>
+                  {!conversation && (
+                    <button
+                      type="button"
+                      onClick={() => void startNewConversation()}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-cyan-500 px-3.5 py-2 text-xs font-semibold text-white shadow-md shadow-blue-950/50 transition hover:from-blue-500 hover:to-cyan-400"
+                    >
+                      <MessageSquarePlus className="h-3.5 w-3.5" />
+                      Iniciar nova conversa
+                    </button>
+                  )}
                 </div>
                 <h2 className="mt-1.5 text-lg font-bold tracking-tight text-white sm:text-xl">
                   Central do Aluno — Instituto Horizonte
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-slate-400 sm:text-sm">
-                  Escreva sua dúvida livremente. Nosso Agente Generalista identifica o assunto automaticamente e
-                  direciona você ao especialista em <span className="text-blue-300">Matrícula e Documentação</span>,{' '}
-                  <span className="text-cyan-300">Financeiro</span> ou{' '}
-                  <span className="text-violet-300">Acadêmico</span>, consultando nossa base oficial.
+                  {conversation
+                    ? 'Escreva sua dúvida livremente. Nosso Agente Generalista identifica o assunto automaticamente e direciona você ao especialista em Matrícula e Documentação, Financeiro ou Acadêmico, consultando nossa base oficial.'
+                    : 'Clique em "Iniciar nova conversa" para abrir um atendimento (que permanecerá salvo mesmo antes da primeira mensagem) ou selecione uma das perguntas frequentes abaixo.'}
                 </p>
               </div>
             )}
