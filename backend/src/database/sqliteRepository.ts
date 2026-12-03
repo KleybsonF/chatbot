@@ -30,6 +30,7 @@ import type {
 } from './repository.js';
 import { SEED_AGENTS, SEED_CATEGORIES, SEED_KNOWLEDGE_BASE } from './seedData.js';
 import { logger } from '../utils/logger.js';
+import { deterministicUuid } from '../utils/security.js';
 
 export class SqliteRepository implements DatabaseRepository {
   readonly driverName = 'sqlite' as const;
@@ -229,7 +230,7 @@ export class SqliteRepository implements DatabaseRepository {
       const catMap = new Map(catRows.map((c) => [c.slug, c.id]));
 
       const insertKb = this.db.prepare(`
-        INSERT INTO knowledge_base (
+        INSERT OR IGNORE INTO knowledge_base (
           id, title, category_id, category_slug, question_or_topic, official_answer,
           keywords_json, published, is_demo_data, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -239,7 +240,7 @@ export class SqliteRepository implements DatabaseRepository {
         const categoryId = catMap.get(item.categorySlug);
         if (!categoryId) continue;
         insertKb.run(
-          crypto.randomUUID(),
+          deterministicUuid(`kb:${item.categorySlug}:${item.title}`),
           item.title,
           categoryId,
           item.categorySlug,

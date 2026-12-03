@@ -28,6 +28,7 @@ import type {
 } from './repository.js';
 import { SEED_AGENTS, SEED_CATEGORIES, SEED_KNOWLEDGE_BASE } from './seedData.js';
 import { logger } from '../utils/logger.js';
+import { deterministicUuid } from '../utils/security.js';
 
 export class PostgresRepository implements DatabaseRepository {
   readonly driverName = 'postgres' as const;
@@ -204,9 +205,10 @@ export class PostgresRepository implements DatabaseRepository {
           `INSERT INTO knowledge_base (
             id, title, category_id, category_slug, question_or_topic, official_answer,
             keywords_json, published, is_demo_data, created_at, updated_at
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+           ON CONFLICT (id) DO NOTHING`,
           [
-            crypto.randomUUID(),
+            deterministicUuid(`kb:${item.categorySlug}:${item.title}`),
             item.title,
             categoryId,
             item.categorySlug,

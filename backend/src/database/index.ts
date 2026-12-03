@@ -8,13 +8,35 @@ import { logger } from '../utils/logger.js';
 
 let repositoryInstance: DatabaseRepository | null = null;
 
+function detectPostgresUrl(): string {
+  const direct =
+    process.env.POSTGRES_URL ||
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL_NON_POOLING ||
+    '';
+  if (direct.trim()) return direct.trim();
+
+  // Suporta prefixos customizados criados no Vercel Storage (ex.: STORAGE_DATABASE_URL, NEON_POSTGRES_URL)
+  for (const [key, val] of Object.entries(process.env)) {
+    if (
+      val &&
+      /^(postgres|postgresql):\/\//i.test(val.trim()) &&
+      /(DATABASE_URL|POSTGRES_URL)$/i.test(key)
+    ) {
+      return val.trim();
+    }
+  }
+  return '';
+}
+
 export async function initDatabase(overrideSqlitePath?: string): Promise<DatabaseRepository> {
   if (repositoryInstance && !overrideSqlitePath) {
     return repositoryInstance;
   }
 
   const driverPref = (process.env.DATABASE_DRIVER || 'auto').toLowerCase();
-  const postgresUrl = (process.env.POSTGRES_URL || process.env.DATABASE_URL || '').trim();
+  const postgresUrl = detectPostgresUrl();
   const supabaseUrl = process.env.SUPABASE_URL?.trim();
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
 
