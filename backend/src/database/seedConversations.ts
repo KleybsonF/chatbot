@@ -3,585 +3,1442 @@ import { initDatabase } from './index.js';
 import type { AgentSlug, ConversationStatus, SentimentLabel } from '../types/domain.js';
 import { WELCOME_MESSAGE } from '../services/chatService.js';
 
-interface SimulatedChatSpec {
+interface Turn {
+  sender: 'student' | 'agent' | 'system';
+  agentSlug?: AgentSlug;
+  agentName?: string;
+  content: string;
+  kbTitle?: string;
+  routedBy?: string;
+  handoffOffered?: boolean;
+  handoffTriggered?: boolean;
+  handoffReason?: string;
+  delaySeconds?: number;
+}
+
+interface SimulatedChat {
   studentName: string | null;
   subject: string;
-  agentSlug: AgentSlug;
-  agentName: string;
+  finalAgentSlug: AgentSlug;
   status: ConversationStatus;
   sentiment: SentimentLabel;
   sentimentScore: number;
   sentimentRationale: string;
-  studentQuestion: string;
-  agentReply: string;
-  followUpStudent?: string;
-  followUpAgent?: string;
+  hoursAgo: number;
   handoffReason?: string;
-  kbTitle?: string;
+  turns: Turn[];
 }
 
-const SIMULATED_CHATS: SimulatedChatSpec[] = [
-  // ===================== MATRÍCULA E DOCUMENTAÇÃO (12) =====================
+const A_GEN = { agentSlug: 'generalist' as AgentSlug, agentName: 'Agente Generalista' };
+const A_ENR = {
+  agentSlug: 'enrollment' as AgentSlug,
+  agentName: 'Especialista em Matrícula e Documentação',
+  routedBy: 'generalist',
+};
+const A_FIN = {
+  agentSlug: 'financial' as AgentSlug,
+  agentName: 'Especialista Financeiro',
+  routedBy: 'generalist',
+};
+const A_ACA = {
+  agentSlug: 'academic' as AgentSlug,
+  agentName: 'Especialista Acadêmico',
+  routedBy: 'generalist',
+};
+
+const SIMULATED_CHATS: SimulatedChat[] = [
+  // =========================================================================
+  // 1–20: FINALIZADAS (resolved) — diálogos completos com resolução confirmada
+  // =========================================================================
   {
     studentName: 'Ana Clara Mendes',
     subject: 'Documentos para matrícula',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
+    finalAgentSlug: 'enrollment',
     status: 'resolved',
     sentiment: 'positive',
-    sentimentScore: 0.91,
-    sentimentRationale: 'Tom positivo e agradecimento após receber a lista de documentos.',
-    studentQuestion: 'Quais documentos preciso enviar para confirmar minha matrícula inicial?',
-    agentReply:
-      'Para a matrícula inicial, envie digitalizados em Portal do Aluno > Secretaria Digital > Envio de Documentos: RG ou CNH, CPF, Certidão de Nascimento/Casamento, Comprovante de Residência, Título de Eleitor com quitação (maiores de 18), Reservista (masculino > 18) e Certificado + Histórico Escolar do Ensino Médio.',
-    followUpStudent: 'Perfeito, muito obrigada pela agilidade!',
-    followUpAgent: 'Por nada! Qualquer outra dúvida sobre sua matrícula no Instituto Horizonte, estou à disposição.',
-    kbTitle: 'Documentos obrigatórios para matrícula e regras de validação',
+    sentimentScore: 0.92,
+    sentimentRationale: 'Estudante agradeceu após resolver dúvida sobre certificado do ensino médio.',
+    hoursAgo: 138,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi! Fui aprovada em Administração e queria ver quais documentos preciso enviar pra matrícula.',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Documentos obrigatórios para matrícula e regras de validação',
+        content:
+          'Parabéns pela aprovação, Ana Clara! Para efetivar a matrícula inicial, envie digitalizados em **Portal do Aluno > Secretaria Digital > Envio de Documentos**:\n- RG ou CNH (frente e verso) e CPF\n- Certidão de nascimento ou casamento\n- Comprovante de residência atualizado\n- Título de eleitor e quitação eleitoral (maiores de 18)\n- Certificado de Conclusão e Histórico Escolar do Ensino Médio',
+      },
+      {
+        sender: 'student',
+        content: 'Minha escola ainda não entregou o certificado definitivo, só me deram uma declaração de conclusão. Serve por enquanto?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Documentos obrigatórios para matrícula e regras de validação',
+        content:
+          'Serve sim! Você pode enviar a **Declaração de Conclusão do Ensino Médio** emitida pela escola temporariamente. O item ficará registrado como pendência documental no portal até você conseguir enviar o certificado e histórico definitivos.',
+      },
+      {
+        sender: 'student',
+        content: 'Ah perfeito, que alívio! Vou digitalizar tudo agora e enviar pelo portal. Muito obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        content: 'Por nada, Ana Clara! Seja muito bem-vinda ao Instituto Horizonte. Qualquer outra dúvida, é só chamar por aqui.',
+      },
+    ],
   },
   {
     studentName: 'Bruno Henrique Costa',
-    subject: 'Rematrícula e ajuste de grade',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
+    subject: 'Rematrícula e segunda via de boleto',
+    finalAgentSlug: 'financial',
     status: 'resolved',
-    sentiment: 'neutral',
-    sentimentScore: 0.55,
-    sentimentRationale: 'Consulta objetiva sobre o processo de rematrícula.',
-    studentQuestion: 'Como faço minha rematrícula e consigo incluir uma matéria pendente na grade?',
-    agentReply:
-      'Acesse Portal do Aluno > Matrícula > Rematrícula Online dentro da janela do calendário acadêmico. Na etapa de ajuste de grade, você pode incluir disciplinas pendentes respeitando pré-requisitos e horários, e depois confirmar o termo de renovação.',
-    kbTitle: 'Processo de rematrícula semestral e ajuste de grade',
+    sentiment: 'positive',
+    sentimentScore: 0.87,
+    sentimentRationale: 'Mudança de assunto atendida com sucesso (Matrícula -> Financeiro) e confirmação final.',
+    hoursAgo: 131,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Boa tarde! Como faço pra fazer minha rematrícula e colocar uma disciplina de DP junto na grade?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Processo de rematrícula semestral e ajuste de grade',
+        content:
+          'Boa tarde, Bruno! Acesse **Portal do Aluno > Matrícula > Rematrícula Online** dentro do prazo do calendário. Na etapa de ajuste de grade, você consegue incluir a disciplina pendente (respeitando pré-requisitos e choques de horário) antes de confirmar o termo de renovação.',
+      },
+      {
+        sender: 'student',
+        content: 'Show, entendi. Aproveitando, já consigo baixar o boleto deste mês também? Perdi o e-mail com a fatura.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Emissão de boleto e segunda via',
+        content:
+          'Consegue sim! Basta acessar **Portal do Aluno > Financeiro > Meus Boletos / Parcelas**, localizar a parcela do mês e clicar em **Baixar PDF** ou copiar a **Linha Digitável / QR Code Pix**.',
+      },
+      {
+        sender: 'student',
+        content: 'Achei os dois aqui no portal, tudo certinho! Valeu demais pela ajuda.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Por nada, Bruno! Bom semestre letivo para você.',
+      },
+    ],
   },
   {
     studentName: 'Camila Ferreira Lima',
-    subject: 'Solicitação de declaração',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
+    subject: 'Declaração de vínculo para estágio',
+    finalAgentSlug: 'enrollment',
     status: 'resolved',
     sentiment: 'positive',
-    sentimentScore: 0.88,
-    sentimentRationale: 'Estudante satisfeita com a orientação da declaração digital.',
-    studentQuestion: 'Preciso de uma declaração de vínculo para apresentar no meu estágio. Como solicito?',
-    agentReply:
-      'Acesse Portal do Aluno > Secretaria Digital > Requerimentos e Declarações e selecione "Declaração de Matrícula / Vínculo Ativo". O documento sai com código verificador e QR Code para validação pela empresa.',
-    followUpStudent: 'Excelente, já encontrei aqui no portal!',
-    followUpAgent: 'Ótimo! Precisando de mais alguma orientação, pode contar comigo.',
-    kbTitle: 'Solicitação de declarações acadêmicas e validação digital',
-  },
-  {
-    studentName: 'Diego Alves Rocha',
-    subject: 'Transferência externa e aproveitamento',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'active',
-    sentiment: 'neutral',
-    sentimentScore: 0.52,
-    sentimentRationale: 'Dúvida informativa sobre equivalência de disciplinas.',
-    studentQuestion: 'Vim de outra faculdade, como peço aproveitamento das disciplinas que já cursei?',
-    agentReply:
-      'Abra um requerimento em Secretaria Digital > Transferência / Aproveitamento de Estudos anexando seu Histórico Escolar oficial (com notas, situação Aprovado e carga horária) e as ementas das disciplinas. A Coordenação fará a análise de equivalência.',
-    kbTitle: 'Transferência externa e aproveitamento de disciplinas',
-  },
-  {
-    studentName: 'Eduarda Santos Ribeiro',
-    subject: 'Transferência interna de turno',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'active',
-    sentiment: 'neutral',
-    sentimentScore: 0.58,
-    sentimentRationale: 'Solicitação informativa para mudança do turno matutino para noturno.',
-    studentQuestion: 'Comecei a trabalhar de manhã e quero mudar meu curso do matutino para o noturno.',
-    agentReply:
-      'Você pode solicitar transferência interna em Portal do Aluno > Secretaria Digital > Transferência Interna dentro do prazo do calendário acadêmico, indicando o turno noturno e a justificativa. Após deferimento pela Coordenação, será necessário aceitar a nova grade.',
-    kbTitle: 'Transferência interna (mudança de curso, turno ou modalidade)',
-  },
-  {
-    studentName: 'Felipe Martins Nogueira',
-    subject: 'Trancamento de matrícula',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'awaiting_human',
-    sentiment: 'negative',
-    sentimentScore: 0.78,
-    sentimentRationale: 'Preocupação e pedido de suporte humano para trancamento por motivos pessoais.',
-    studentQuestion: 'Preciso trancar minha matrícula este semestre, mas o sistema não mostra a opção aberta. Quero falar com um atendente.',
-    agentReply:
-      'Entendi a sua situação. Estou transferindo seu atendimento agora mesmo para um atendente humano da Secretaria Acadêmica. Sua conversa foi marcada como Aguardando atendimento humano e os agentes digitais foram pausados neste atendimento.',
-    handoffReason: 'Solicitação de trancamento com opção indisponível no portal — estudante pediu atendimento humano.',
+    sentimentScore: 0.9,
+    sentimentRationale: 'Estudante conseguiu emitir a declaração com QR Code na hora.',
+    hoursAgo: 124,
+    turns: [
+      {
+        sender: 'student',
+        content: 'O RH da empresa onde vou estagiar pediu uma declaração de matrícula com assinatura ou validação. Como eu peço?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Solicitação de declarações acadêmicas e validação digital',
+        content:
+          'Entre em **Portal do Aluno > Secretaria Digital > Requerimentos e Declarações** e selecione **Declaração de Matrícula / Vínculo Ativo**. O arquivo é gerado com código verificador e **QR Code** para conferência de autenticidade direto pelo RH.',
+      },
+      {
+        sender: 'student',
+        content: 'Ela já sai na hora ou precisa ir buscar na secretaria?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Solicitação de declarações acadêmicas e validação digital',
+        content:
+          'Não precisa ir presencialmente — as declarações padronizadas ficam disponíveis para download direto na aba *Meus Requerimentos* assim que processadas pelo sistema.',
+      },
+      {
+        sender: 'student',
+        content: 'Acabei de solicitar e já baixei o PDF com o QR Code! Muito obrigada.',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        content: 'Excelente, Camila! Boa sorte no seu estágio!',
+      },
+    ],
   },
   {
     studentName: 'Gabriela Oliveira Souza',
     subject: 'Colação de grau e diploma digital',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
+    finalAgentSlug: 'enrollment',
     status: 'resolved',
     sentiment: 'positive',
     sentimentScore: 0.94,
-    sentimentRationale: 'Entusiasmo e satisfação com as orientações de formatura.',
-    studentQuestion: 'Estou no último semestre! Como funciona a colação de grau e o diploma digital?',
-    agentReply:
-      'Após integralizar todas as disciplinas, estágio, TCC, atividades complementares e regularidade no ENADE (quando aplicável), a Secretaria valida sua documentação final. Depois da colação de grau, você pode solicitar o Certificado de Conclusão enquanto o Diploma Digital (padrão MEC com XML + RVDD) é registrado no Portal do Aluno.',
-    followUpStudent: 'Que maravilha, muito obrigada!',
-    followUpAgent: 'Parabéns pela conquista! Desejamos muito sucesso na sua formatura.',
-    kbTitle: 'Colação de grau, certificado de conclusão e diploma digital',
+    sentimentRationale: 'Formanda muito satisfeita com explicação detalhada sobre diploma digital MEC.',
+    hoursAgo: 118,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi! Estou encerrando o último período agora. O diploma ainda é em papel ou já é digital?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Colação de grau, certificado de conclusão e diploma digital',
+        content:
+          'O diploma emitido pelo Instituto Horizonte segue o padrão MEC de **Diploma Digital** (arquivo XML assinado digitalmente + Representação Visual RVDD com validação eletrônica), disponibilizado diretamente no Portal do Aluno após a colação de grau e assinatura da ata.',
+      },
+      {
+        sender: 'student',
+        content: 'E se eu precisar comprovar que me formei antes do diploma ficar pronto pra dar entrada no meu conselho profissional?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Colação de grau, certificado de conclusão e diploma digital',
+        content:
+          'Logo após a colação de grau e assinatura da ata, você pode solicitar a **Declaração / Certificado de Conclusão** na Secretaria Digital, que serve justamente para apresentar ao conselho profissional ou empregador enquanto o registro do Diploma Digital é concluído.',
+      },
+      {
+        sender: 'student',
+        content: 'Era exatamente isso que eu precisava saber! Obrigada de verdade.',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        content: 'Por nada, Gabriela! Parabéns pela formatura e muito sucesso nessa nova fase.',
+      },
+    ],
   },
   {
-    studentName: 'Henrique Barbosa Teixeira',
-    subject: 'Carteirinha estudantil e nome social',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
+    studentName: 'Larissa Moura Cavalcanti',
+    subject: 'Formas de pagamento e compensação Pix',
+    finalAgentSlug: 'financial',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.89,
+    sentimentRationale: 'Pagamento via Pix confirmado rapidamente pela aluna.',
+    hoursAgo: 112,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi, se eu pagar minha mensalidade pelo Pix do portal, demora dias úteis igual boleto pra dar baixa?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Compensação bancária e baixa de pagamento no portal',
+        content:
+          'Não! O **Pix (QR Code ou Copia e Cola)** gerado diretamente na parcela em **Financeiro > Meus Boletos** costuma ser identificado em poucos minutos após a confirmação bancária, diferente do boleto tradicional que segue o ciclo de compensação interbancária.',
+      },
+      {
+        sender: 'student',
+        content: 'Nossa, bem mais prático! Vou pagar pelo Pix então. E o recibo fica no portal também?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Emissão de comprovantes, extrato financeiro e informe de IRPF',
+        content:
+          'Sim! Assim que a parcela mudar para *Liquidada*, o comprovante fica disponível em **Financeiro > Extrato e Comprovantes**.',
+      },
+      {
+        sender: 'student',
+        content: 'Paguei aqui pelo Pix e já apareceu como liquidada! Obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Perfeito, Larissa! Qualquer outra dúvida, estamos à disposição.',
+      },
+    ],
+  },
+  {
+    studentName: 'Natália Azevedo Monteiro',
+    subject: 'Informe financeiro para IRPF',
+    finalAgentSlug: 'financial',
     status: 'resolved',
     sentiment: 'positive',
     sentimentScore: 0.86,
-    sentimentRationale: 'Agradecimento pela orientação clara sobre carteira digital.',
-    studentQuestion: 'Onde encontro minha carteirinha estudantil digital e como atualizo meu endereço?',
-    agentReply:
-      'A carteira estudantil digital fica em Portal do Aluno > Meu Perfil > Carteira Digital. Para atualizar telefone, e-mail ou endereço, acesse Meu Perfil > Dados Cadastrais. Para alteração civil ou inclusão de Nome Social, abra protocolo em Secretaria Digital > Atualização Cadastral.',
-    kbTitle: 'Carteirinha estudantil digital e atualização cadastral (inclusive nome social)',
+    sentimentRationale: 'Aluna encontrou e baixou o informe de IRPF sem dificuldade.',
+    hoursAgo: 105,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Boa noite, meu contador pediu o informe anual de pagamentos da faculdade pro Imposto de Renda. Onde pego?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Emissão de comprovantes, extrato financeiro e informe de IRPF',
+        content:
+          'Boa noite, Natália! Acesse **Portal do Aluno > Financeiro > Informe de Rendimentos / IRPF**, selecione o ano-calendário desejado e clique para gerar o PDF consolidado.',
+      },
+      {
+        sender: 'student',
+        content: 'Vi aqui que tem também Declaração de Quitação Anual. Posso baixar os dois?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Emissão de comprovantes, extrato financeiro e informe de IRPF',
+        content:
+          'Pode sim! A Declaração de Quitação Anual fica disponível na mesma seção para exercícios encerrados sem pendências.',
+      },
+      {
+        sender: 'student',
+        content: 'Baixei os dois certinho aqui. Muito obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Por nada, Natália! Tenha uma ótima noite.',
+      },
+    ],
+  },
+  {
+    studentName: 'Vinícius Santana Prado',
+    subject: 'Pendência financeira e realização de provas',
+    finalAgentSlug: 'financial',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.88,
+    sentimentRationale: 'Alívio claro ao confirmar direito de fazer provas normalmente.',
+    hoursAgo: 99,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Cara, atrasei a mensalidade desse mês porque meu salário atrasou. Vão me bloquear de fazer a prova amanhã?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Pendências financeiras, direitos acadêmicos e rematrícula',
+        content:
+          'Fique tranquilo, Vinícius! De acordo com a legislação educacional e as diretrizes do Instituto Horizonte, pendências financeiras **não** impedem você de realizar provas nem frequentar aulas durante o semestre em curso.',
+      },
+      {
+        sender: 'student',
+        content: 'Ufa, que susto! Então isso só afeta na hora de renovar pro próximo semestre, né?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Pendências financeiras, direitos acadêmicos e rematrícula',
+        content:
+          'Exatamente. Para a **rematrícula** do semestre seguinte, será necessário estar regularizado ou com acordo formalizado em **Financeiro > Negociação de Débitos**.',
+      },
+      {
+        sender: 'student',
+        content: 'Beleza, semana que vem já acerto tudo. Valeu mesmo por tranquilizar!',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Por nada! Desejamos uma excelente prova amanhã.',
+      },
+    ],
+  },
+  {
+    studentName: 'Bernardo Lemos Queiroz',
+    subject: 'Estágio supervisionado e assinatura de TCE',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.93,
+    sentimentRationale: 'Estudante empolgado com estágio e satisfeito com o passo a passo do TCE.',
+    hoursAgo: 93,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Fui aprovado num estágio na minha área! A empresa mandou o TCE pra faculdade assinar, onde eu envio?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Estágio supervisionado (obrigatório e não obrigatório)',
+        content:
+          'Parabéns pela conquista, Bernardo! Antes de iniciar as atividades na empresa, cadastre a vaga em **Portal do Aluno > Acadêmico > Estágios > Novo Termo de Compromisso (TCE)** e anexe o TCE junto com o Plano de Atividades contendo os dados da concedente, supervisor e seguro contra acidentes pessoais.',
+      },
+      {
+        sender: 'student',
+        content: 'Posso começar a trabalhar segunda-feira antes de sair a assinatura ou preciso esperar?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Estágio supervisionado (obrigatório e não obrigatório)',
+        content:
+          'É importante aguardar a assinatura digital da Coordenação de Estágios antes de iniciar, pois estágios começados sem TCE assinado previamente podem não ser validados como horas obrigatórias.',
+      },
+      {
+        sender: 'student',
+        content: 'Boa, ainda bem que perguntei! Já vou subir o documento hoje mesmo. Obrigado!',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Por nada, Bernardo! Muito sucesso no estágio!',
+      },
+    ],
+  },
+  {
+    studentName: 'Daniela Rezende Amaral',
+    subject: 'Recuperação de acesso ao AVA',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.85,
+    sentimentRationale: 'Aluna recuperou acesso ao AVA e enviou trabalho a tempo.',
+    hoursAgo: 88,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Socorro, não consigo entrar no AVA! Diz que minha senha está incorreta e tenho trabalho pra entregar até 23h59.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Ambiente Virtual de Aprendizagem (AVA) e suporte de acesso',
+        content:
+          'Calma que dá para resolver rápido! Tente primeiro clicar em **Recuperar senha** na tela de login do AVA para receber o link de redefinição no seu e-mail cadastrado. Você também pode tentar acessar pelo atalho **Acessar AVA** dentro do Portal do Aluno.',
+      },
+      {
+        sender: 'student',
+        content: 'Testei pelo atalho do Portal do Aluno e abriu direto! E também já redefini a senha pelo e-mail.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Ambiente Virtual de Aprendizagem (AVA) e suporte de acesso',
+        content:
+          'Ótima notícia, Daniela! Assim que anexar o trabalho no AVA, lembre-se de salvar o protocolo/comprovante de envio gerado pela plataforma.',
+      },
+      {
+        sender: 'student',
+        content: 'Enviado e comprovante salvo! Muito obrigada mesmo!',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Por nada! Bons estudos!',
+      },
+    ],
+  },
+  {
+    studentName: 'Wanessa Borges Cunha',
+    subject: 'Calendário acadêmico e início das aulas',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.9,
+    sentimentRationale: 'Aluna satisfeita com informações do calendário acadêmico.',
+    hoursAgo: 82,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi! Quando começam as aulas do próximo semestre? Quero programar minha viagem de férias.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Calendário acadêmico, início e término das aulas',
+        content:
+          'De acordo com o calendário cadastrado para o Instituto Horizonte, a previsão de início do **1º semestre** é na primeira segunda-feira de fevereiro e a do **2º semestre** na primeira segunda-feira de agosto.',
+      },
+      {
+        sender: 'student',
+        content: 'Onde vejo as datas de provas e feriados certinho?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Calendário acadêmico, início e término das aulas',
+        content:
+          'A versão completa com feriados, janelas de rematrícula, semanas de provas, segunda chamada e exame final está publicada em **Portal do Aluno > Acadêmico > Calendário Acadêmico**.',
+      },
+      {
+        sender: 'student',
+        content: 'Perfeito, já baixei o calendário aqui. Obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Por nada, Wanessa! Ótimas férias!',
+      },
+    ],
+  },
+  {
+    studentName: 'Henrique Barbosa Teixeira',
+    subject: 'Carteirinha digital e inclusão de nome social',
+    finalAgentSlug: 'enrollment',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.91,
+    sentimentRationale: 'Agradecimento claro após orientação acolhedora sobre nome social.',
+    hoursAgo: 77,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Boa tarde! Como faço pra emitir a carteirinha digital da faculdade e também solicitar a inclusão do meu nome social?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Carteirinha estudantil digital e atualização cadastral (inclusive nome social)',
+        content:
+          'Boa tarde! A carteirinha institucional fica disponível em **Portal do Aluno > Meu Perfil > Carteira Digital**. Já a **inclusão de Nome Social** (para uso em chamadas, AVA, crachá e documentos internos) pode ser solicitada em **Secretaria Digital > Atualização Cadastral**.',
+      },
+      {
+        sender: 'student',
+        content: 'E pra meia-entrada de cinema/show essa carteirinha do portal serve?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Carteirinha estudantil digital e atualização cadastral (inclusive nome social)',
+        content:
+          'A carteira digital do portal é voltada para acesso e serviços internos do campus. Para a meia-entrada nacional (DNE), emita a **Declaração de Matrícula** na Secretaria Digital e apresente à entidade estudantil emissora credenciada.',
+      },
+      {
+        sender: 'student',
+        content: 'Tudo super claro, já abri o protocolo aqui. Muito obrigado!',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        content: 'Disponha! Qualquer dúvida, estamos por aqui.',
+      },
+    ],
+  },
+  {
+    studentName: 'Aline Siqueira Campos',
+    subject: 'Atividades complementares e certificados',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.86,
+    sentimentRationale: 'Aluna conseguiu enviar certificados de horas complementares.',
+    hoursAgo: 72,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Participei de uma semana acadêmica e fiz dois cursos online da minha área. Como faço pra contabilizar como horas complementares?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Atividades complementares (horas obrigatórias)',
+        content:
+          'Acesse **Portal do Aluno > Acadêmico > Atividades Complementares**, preencha o título, instituição promotora, data e carga horária, e anexe cada certificado em PDF contendo seu nome completo, carga horária e validação.',
+      },
+      {
+        sender: 'student',
+        content: 'As horas entram na hora ou alguém aprova primeiro?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Atividades complementares (horas obrigatórias)',
+        content:
+          'A Coordenação do Curso analisa cada certificado enviado conforme o regulamento do seu curso e, após aprovação, credita as horas no seu painel de integralização.',
+      },
+      {
+        sender: 'student',
+        content: 'Entendi, acabei de subir os três PDFs lá! Obrigada.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Perfeito, Aline! Você pode acompanhar o status da validação direto nessa mesma tela.',
+      },
+    ],
+  },
+  {
+    studentName: 'Sabrina Nogueira Peixoto',
+    subject: 'Compensação bancária de boleto',
+    finalAgentSlug: 'financial',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.8,
+    sentimentRationale: 'Aluna descobriu que o boleto estava apenas agendado no banco.',
+    hoursAgo: 66,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi, paguei meu boleto no sábado pelo app do banco e hoje segunda de manhã ainda está em aberto no portal. Deu algum erro?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Compensação bancária e baixa de pagamento no portal',
+        content:
+          'Não necessariamente! Boletos pagos em finais de semana ou feriados só começam a ser processados no próximo dia útil, e depois passam pela compensação interbancária. Vale também checar no app do banco se o pagamento não ficou apenas como **agendamento**.',
+      },
+      {
+        sender: 'student',
+        content: 'Fui olhar o extrato do banco e realmente tinha ficado agendado pro fim do dia de hoje! Kkk obrigado por avisar.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Acontece bastante! Depois que debitar, basta aguardar o prazo normal de compensação bancária que o portal atualiza automaticamente.',
+      },
+    ],
+  },
+  {
+    studentName: 'Fernanda Carvalho Teles',
+    subject: 'Acesso à biblioteca digital',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.88,
+    sentimentRationale: 'Estudante conseguiu acessar a biblioteca virtual com sucesso.',
+    hoursAgo: 61,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Preciso de um livro da bibliografia da disciplina mas não consigo ir ao campus hoje. Tem versão online?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Biblioteca física e biblioteca digital',
+        content:
+          'Tem sim! Acesse **Portal do Aluno > Acadêmico > Biblioteca Virtual** com seu login institucional. O acervo digital fica disponível 24h com e-books, periódicos e bases científicas.',
+      },
+      {
+        sender: 'student',
+        content: 'E se eu pegar livro físico semana que vem, consigo renovar pelo site?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Biblioteca física e biblioteca digital',
+        content:
+          'Sim! A renovação e a reserva podem ser feitas online pelo catálogo da biblioteca antes da data de devolução, desde que não haja reserva pendente por outro estudante.',
+      },
+      {
+        sender: 'student',
+        content: 'Achei o e-book aqui na Biblioteca Virtual! Valeu demais.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Ótima leitura e bons estudos, Fernanda!',
+      },
+    ],
+  },
+  {
+    studentName: 'Gustavo Neres Alencar',
+    subject: 'Monitoria e iniciação científica',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.9,
+    sentimentRationale: 'Estudante satisfeito com orientações sobre editais de monitoria e IC.',
+    hoursAgo: 55,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Fui super bem em Algoritmos no semestre passado e queria ser monitor ou entrar em iniciação científica. Como funciona?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Monitoria acadêmica, iniciação científica e projetos de extensão',
+        content:
+          'Que iniciativa legal, Gustavo! A **Monitoria Acadêmica** é aberta a estudantes já aprovados na disciplina, e a **Iniciação Científica (IC)** permite desenvolver pesquisas orientadas por docentes. Os editais semestrais ficam em **Portal do Aluno > Acadêmico > Pesquisa, Monitoria e Extensão**.',
+      },
+      {
+        sender: 'student',
+        content: 'Isso também conta pras horas complementares?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Atividades complementares (horas obrigatórias)',
+        content:
+          'Sim! Monitoria, iniciação científica e projetos de extensão certificados costumam ser aceitos como Atividades Complementares conforme o regulamento do curso.',
+      },
+      {
+        sender: 'student',
+        content: 'Massa demais! Vou ficar de olho no edital lá no portal. Obrigado!',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Sucesso na seleção, Gustavo!',
+      },
+    ],
+  },
+  {
+    studentName: 'Matheus Correia Pinto',
+    subject: 'Pagamento recorrente no cartão',
+    finalAgentSlug: 'financial',
+    status: 'resolved',
+    sentiment: 'neutral',
+    sentimentScore: 0.58,
+    sentimentRationale: 'Dúvida esclarecida de forma direta sobre cartão recorrente.',
+    hoursAgo: 50,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Quero colocar minha mensalidade no cartão de crédito automático pra não esquecer de pagar. Tem essa opção?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Formas de pagamento aceitas',
+        content:
+          'Tem sim, Matheus! No **Portal do Aluno > Financeiro**, você pode habilitar o **cartão de crédito recorrente** (ou pagar avulso), além de boleto bancário e Pix.',
+      },
+      {
+        sender: 'student',
+        content: 'Entendi, vou configurar lá no menu Financeiro. Valeu.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Por nada! Qualquer dúvida, estamos à disposição.',
+      },
+    ],
   },
   {
     studentName: 'Isabela Duarte Cardoso',
     subject: 'Histórico escolar oficial e ementas',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'resolved',
-    sentiment: 'neutral',
-    sentimentScore: 0.54,
-    sentimentRationale: 'Pedido direto e informativo de histórico oficial.',
-    studentQuestion: 'Como emito o Histórico Escolar oficial assinado digitalmente?',
-    agentReply:
-      'Para visualização simples, acesse Acadêmico > Histórico Escolar. Para o documento oficial assinado digitalmente, abra o pedido em Secretaria Digital > Requerimentos > Histórico Escolar Oficial.',
-    kbTitle: 'Histórico escolar oficial e solicitação de ementas',
-  },
-  {
-    studentName: 'João Pedro Silveira',
-    subject: 'Ingresso com nota do ENEM',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.84,
-    sentimentRationale: 'Interesse positivo nas modalidades de ingresso.',
-    studentQuestion: 'Posso usar minha nota do ENEM para ingressar sem fazer vestibular?',
-    agentReply:
-      'Sim! O Instituto Horizonte aceita ingresso com a nota do ENEM mediante envio do boletim oficial de desempenho conforme os critérios do edital vigente na área de Processos Seletivos.',
-    kbTitle: 'Formas de ingresso: ENEM, Vestibular, 2ª Graduação e Reingresso',
-  },
-  {
-    studentName: 'Karina Batista Gomes',
-    subject: 'Acompanhamento de protocolo',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'active',
-    sentiment: 'neutral',
-    sentimentScore: 0.5,
-    sentimentRationale: 'Consulta sobre significado de status de protocolo.',
-    studentQuestion: 'Abri um protocolo na secretaria e está como "Aguardando aluno". O que isso significa?',
-    agentReply:
-      'O status "Aguardando aluno" em Secretaria Digital > Meus Protocolos indica que falta algum anexo ou informação complementar. Abra o protocolo para ler a mensagem da Secretaria e enviar o complemento.',
-    kbTitle: 'Acompanhamento de protocolos e requerimentos na Secretaria Digital',
-  },
-  {
-    studentName: null,
-    subject: 'Processo de matrícula inicial',
-    agentSlug: 'enrollment',
-    agentName: 'Especialista em Matrícula e Documentação',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.8,
-    sentimentRationale: 'Aluno satisfeito com o passo a passo da matrícula.',
-    studentQuestion: 'Fui aprovado no vestibular, como faço minha matrícula?',
-    agentReply:
-      'Parabéns pela aprovação! Acesse o Portal do Candidato com CPF e código de inscrição, confira seus dados, aceite o contrato educacional, envie os documentos obrigatórios digitalizados e aguarde a validação da Secretaria para confirmação financeira.',
-    kbTitle: 'Como realizar a matrícula inicial',
-  },
-
-  // ===================== FINANCEIRO (11) =====================
-  {
-    studentName: 'Larissa Moura Cavalcanti',
-    subject: 'Segunda via de boleto',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.89,
-    sentimentRationale: 'Agradecimento rápido após orientação de emissão do boleto.',
-    studentQuestion: 'Como faço para pegar a segunda via do boleto deste mês?',
-    agentReply:
-      'Acesse o Portal do Aluno > Financeiro > Meus Boletos / Parcelas, localize a competência desejada e clique em "Baixar PDF" ou copie a linha digitável / QR Code Pix.',
-    followUpStudent: 'Achei super rápido, obrigada!',
-    followUpAgent: 'Fico feliz em ajudar! Qualquer outra dúvida financeira, estou por aqui.',
-    kbTitle: 'Emissão de boleto e segunda via',
-  },
-  {
-    studentName: 'Matheus Correia Pinto',
-    subject: 'Formas de pagamento aceitas',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'resolved',
-    sentiment: 'neutral',
-    sentimentScore: 0.53,
-    sentimentRationale: 'Dúvida direta sobre pagamento via Pix e cartão.',
-    studentQuestion: 'Consigo pagar minha mensalidade por Pix ou cartão de crédito recorrente?',
-    agentReply:
-      'Sim! O Portal do Aluno aceita boleto bancário, Pix (QR Code ou Copia e Cola gerado na parcela) e cartão de crédito avulso ou recorrente pela área Financeira.',
-    kbTitle: 'Formas de pagamento aceitas',
-  },
-  {
-    studentName: 'Natália Azevedo Monteiro',
-    subject: 'Informe financeiro / IRPF',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.87,
-    sentimentRationale: 'Satisfação ao localizar o informe de imposto de renda.',
-    studentQuestion: 'Onde baixo o informe de pagamentos para declarar no Imposto de Renda?',
-    agentReply:
-      'Acesse Portal do Aluno > Financeiro > Informe de Rendimentos / IRPF, selecione o ano-calendário desejado e faça o download do documento consolidado em PDF.',
-    kbTitle: 'Emissão de comprovantes, extrato financeiro e informe de IRPF',
-  },
-  {
-    studentName: 'Otávio Ramos Vieira',
-    subject: 'Multa e juros por atraso',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'awaiting_human',
-    sentiment: 'negative',
-    sentimentScore: 0.74,
-    sentimentRationale: 'Preocupação com atraso e pedido de confirmação de transferência humana.',
-    studentQuestion: 'Qual é o valor exato da multa por atraso da mensalidade deste mês?',
-    agentReply:
-      'Não encontrei o percentual ou valor exato de multa cadastrado na base oficial da área Financeira e prefiro não repassar dados imprecisos. Deseja que eu transfira este atendimento para um atendente humano?',
-    followUpStudent: 'Sim, pode transferir por favor.',
-    followUpAgent:
-      'Perfeito! Estou transferindo seu atendimento agora mesmo para o setor financeiro humano. Os assistentes digitais foram pausados nesta conversa.',
-    handoffReason: 'Consulta sobre valor/percentual exato de multa por atraso não cadastrado na base oficial.',
-  },
-  {
-    studentName: 'Patrícia Lopes Araújo',
-    subject: 'FIES e ProUni',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'active',
-    sentiment: 'neutral',
-    sentimentScore: 0.51,
-    sentimentRationale: 'Dúvida informativa sobre aditamento do FIES.',
-    studentQuestion: 'Como funciona o aditamento semestral do FIES aqui na faculdade?',
-    agentReply:
-      'O FIES exige aditamento semestral (simplificado ou não simplificado) nos sistemas oficiais dentro do calendário do agente operador. Acompanhe os avisos do núcleo FIES/ProUni no portal e, para dúvidas específicas de coparticipação ou suspensão, procure atendimento humano do núcleo.',
-    kbTitle: 'Programas governamentais: FIES e ProUni',
-  },
-  {
-    studentName: 'Rafael Guimarães Castro',
-    subject: 'Contestação de cobrança e duplicidade',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'awaiting_human',
-    sentiment: 'negative',
-    sentimentScore: 0.88,
-    sentimentRationale: 'Frustração elevada por pagamento duplicado e confirmação de atendimento humano.',
-    studentQuestion: 'Paguei minha mensalidade duas vezes sem querer e preciso do estorno urgente!',
-    agentReply:
-      'Reúna os dois comprovantes bancários completos e abra protocolo em Financeiro > Revisão de Cobrança / Estorno. Como este caso exige análise individual da sua ficha financeira, deseja que eu transfira você agora para um atendente humano?',
-    followUpStudent: 'Sim, transfere agora por favor.',
-    followUpAgent:
-      'Transferido! Sua conversa foi marcada como Aguardando atendimento humano e os assistentes digitais foram pausados.',
-    handoffReason: 'Pagamento em duplicidade com solicitação de estorno individual.',
-    kbTitle: 'Contestação de cobrança, pagamento em duplicidade e estorno',
-  },
-  {
-    studentName: 'Sabrina Nogueira Peixoto',
-    subject: 'Compensação bancária',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
+    finalAgentSlug: 'enrollment',
     status: 'resolved',
     sentiment: 'neutral',
     sentimentScore: 0.56,
-    sentimentRationale: 'Dúvida sobre prazo de baixa após pagamento de boleto.',
-    studentQuestion: 'Paguei meu boleto ontem à noite e ainda aparece em aberto no portal. É normal?',
-    agentReply:
-      'Sim, boletos bancários passam pelo ciclo de compensação interbancária e podem levar dias úteis até constar como Liquidado. Confira também se não ficou apenas agendado no banco; se já tiver passado o prazo normal, abra Conferência de Pagamento anexando o comprovante definitivo.',
-    kbTitle: 'Compensação bancária e baixa de pagamento no portal',
+    sentimentRationale: 'Atendimento objetivo finalizado após orientação correta.',
+    hoursAgo: 46,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Vou prestar um processo seletivo de pós-graduação e pediram histórico oficial assinado + ementas das matérias. Peço onde?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Histórico escolar oficial e solicitação de ementas',
+        content:
+          'Você faz os dois pedidos em **Portal do Aluno > Secretaria Digital > Requerimentos**: um para **Histórico Escolar Oficial** (assinado digitalmente) e outro em **Planos de Ensino / Ementas**, indicando quais disciplinas precisa.',
+      },
+      {
+        sender: 'student',
+        content: 'Ah, então não é aquele histórico simples da aba Acadêmico, né?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Histórico escolar oficial e solicitação de ementas',
+        content:
+          'Isso mesmo! O da aba Acadêmico é apenas para visualização simples e não tem validade documental oficial. Para processos seletivos, solicite sempre o oficial pela Secretaria Digital.',
+      },
+      {
+        sender: 'student',
+        content: 'Perfeito, já abri os dois requerimentos. Obrigada.',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        content: 'Por nada, Isabela! Boa sorte no processo seletivo.',
+      },
+    ],
+  },
+  {
+    studentName: 'João Pedro Silveira',
+    subject: 'Ingresso via ENEM e segunda graduação',
+    finalAgentSlug: 'enrollment',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.85,
+    sentimentRationale: 'Candidato satisfeito com esclarecimento sobre portador de diploma.',
+    hoursAgo: 42,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Já sou formado em outra faculdade e quero fazer uma segunda graduação no Instituto Horizonte. Preciso fazer vestibular ou ENEM?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Formas de ingresso: ENEM, Vestibular, 2ª Graduação e Reingresso',
+        content:
+          'Não precisa fazer vestibular! Quem já concluiu curso superior reconhecido pelo MEC pode ingressar na modalidade **Portador de Diploma (Segunda Graduação)** na área de Processos Seletivos do portal institucional.',
+      },
+      {
+        sender: 'student',
+        content: 'E consigo eliminar matérias parecidas que eu já fiz na primeira faculdade?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Transferência externa e aproveitamento de disciplinas',
+        content:
+          'Sim! Após ingressar, basta abrir requerimento em **Secretaria Digital > Transferência / Aproveitamento de Estudos** anexando o histórico escolar e as ementas das disciplinas cursadas para análise da Coordenação.',
+      },
+      {
+        sender: 'student',
+        content: 'Show de bola, vou me inscrever ainda hoje. Muito obrigado!',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        content: 'Será um prazer receber você no Instituto Horizonte!',
+      },
+    ],
+  },
+  {
+    studentName: 'Ursula Freitas Barros',
+    subject: 'Desconto por convênio empresa',
+    finalAgentSlug: 'financial',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.83,
+    sentimentRationale: 'Estudante orientada sobre documentação de convênio empresarial.',
+    hoursAgo: 38,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Descobri que a empresa onde trabalho tem convênio com vocês. Como faço pra ativar o benefício?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Bolsas de estudo, descontos institucionais e convênios',
+        content:
+          'Acesse **Portal do Aluno > Financeiro > Bolsas e Convênios** e abra um protocolo anexando um comprovante atualizado de vínculo empregatício (holerite recente, carteira de trabalho digital ou declaração do RH).',
+      },
+      {
+        sender: 'student',
+        content: 'Precisa renovar todo semestre ou vale pro curso todo?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Bolsas de estudo, descontos institucionais e convênios',
+        content:
+          'Benefícios vinculados a convênios passam por conferência periódica de requisitos acadêmicos e financeiros conforme o termo assinado. Confira as regras específicas do seu convênio no retorno do protocolo.',
+      },
+      {
+        sender: 'student',
+        content: 'Entendi certinho, vou anexar meu holerite lá agora. Obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        content: 'Por nada, Ursula! Qualquer dúvida, conte com a gente.',
+      },
+    ],
+  },
+  {
+    studentName: 'Yasmin Pacheco Farias',
+    subject: 'Consulta de notas, faltas e matriz curricular',
+    finalAgentSlug: 'academic',
+    status: 'resolved',
+    sentiment: 'positive',
+    sentimentScore: 0.84,
+    sentimentRationale: 'Estudante esclareceu onde ver notas, frequência e integralização.',
+    hoursAgo: 34,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi, sou caloura ainda e me perdi no portal. Onde vejo minhas notas e quantas faltas eu tenho?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Consulta de notas, avaliações e frequência',
+        content:
+          'Bem-vinda, Yasmin! Para ver notas e frequência, acesse **Portal do Aluno > Acadêmico > Boletim e Frequência** e selecione o semestre atual.',
+      },
+      {
+        sender: 'student',
+        content: 'E pra ver todas as matérias que ainda vou ter até me formar?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Consulta de disciplinas, grade horária e matriz curricular',
+        content:
+          'Essa visão completa do curso fica em **Acadêmico > Matriz Curricular / Integralização**, mostrando as disciplinas já cursadas, em andamento e futuras.',
+      },
+      {
+        sender: 'student',
+        content: 'Achei tudo aqui! Super fácil depois que a gente aprende. Obrigada!',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        content: 'Por nada! Qualquer outra dúvida sobre o portal, pode perguntar sempre.',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 21–31: EM ANDAMENTO (active) — conversas genuinamente abertas / no meio
+  // =========================================================================
+  {
+    studentName: 'Diego Alves Rocha',
+    subject: 'Aproveitamento de disciplinas (transferência)',
+    finalAgentSlug: 'enrollment',
+    status: 'active',
+    sentiment: 'neutral',
+    sentimentScore: 0.54,
+    sentimentRationale: 'Estudante ainda verificando documentos da instituição anterior.',
+    hoursAgo: 29,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi, estou transferindo de outra faculdade e já peguei o histórico lá. Precisa mesmo das ementas de todas as matérias?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Transferência externa e aproveitamento de disciplinas',
+        content:
+          'Sim, Diego! Para a Coordenação avaliar a equivalência de conteúdo programático e carga horária, é necessário anexar tanto o **Histórico Escolar oficial** quanto as **ementas/planos de ensino** das disciplinas em que você foi aprovado.',
+      },
+      {
+        sender: 'student',
+        content: 'Entendi, vou baixar os PDFs das ementas no portal antigo agora e já volto aqui pra confirmar o caminho do requerimento.',
+      },
+    ],
+  },
+  {
+    studentName: 'Eduarda Santos Ribeiro',
+    subject: 'Transferência interna de turno',
+    finalAgentSlug: 'enrollment',
+    status: 'active',
+    sentiment: 'neutral',
+    sentimentScore: 0.56,
+    sentimentRationale: 'Aluna avaliando impacto da mudança de turno antes de protocolar.',
+    hoursAgo: 25,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Comecei a trabalhar de manhã e quero mudar do turno matutino pro noturno. Se eu trocar de turno, perco minha bolsa?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Transferência interna (mudança de curso, turno ou modalidade)',
+        content:
+          'A mudança de turno é solicitada em **Portal do Aluno > Secretaria Digital > Transferência Interna** dentro do prazo do calendário. Como alterações de turno podem impactar regras específicas de bolsas ou convênios, recomendo confirmar as condições da sua bolsa antes de aceitar o termo aditivo.',
+      },
+      {
+        sender: 'student',
+        content: 'Certo, vou olhar no meu termo de bolsa qual é o nome exato do programa e já te mando aqui.',
+      },
+    ],
+  },
+  {
+    studentName: 'Karina Batista Gomes',
+    subject: 'Protocolo "Aguardando aluno"',
+    finalAgentSlug: 'enrollment',
+    status: 'active',
+    sentiment: 'neutral',
+    sentimentScore: 0.52,
+    sentimentRationale: 'Aluna abrindo o protocolo para conferir qual anexo faltou.',
+    hoursAgo: 21,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Meu requerimento de histórico apareceu como "Aguardando aluno" mas eu já tinha enviado tudo.',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Acompanhamento de protocolos e requerimentos na Secretaria Digital',
+        content:
+          'Quando o status muda para **Aguardando aluno** em **Secretaria Digital > Meus Protocolos**, a equipe costuma deixar uma observação dentro do próprio chamado explicando qual arquivo ficou ilegível ou faltando. Você consegue abrir o detalhe do protocolo para ver a mensagem?',
+      },
+      {
+        sender: 'student',
+        content: 'Estou abrindo o portal no celular agora, só um segundo que já te falo o que está escrito lá.',
+      },
+    ],
+  },
+  {
+    studentName: 'Patrícia Lopes Araújo',
+    subject: 'Aditamento semestral do FIES',
+    finalAgentSlug: 'financial',
+    status: 'active',
+    sentiment: 'neutral',
+    sentimentScore: 0.53,
+    sentimentRationale: 'Estudante tirando dúvidas sobre etapas do aditamento FIES.',
+    hoursAgo: 18,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Boa tarde! É meu primeiro semestre com FIES e ainda não entendi se o aditamento eu faço no site do governo ou no portal da faculdade.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Programas governamentais: FIES e ProUni',
+        content:
+          'O **aditamento semestral** do FIES (simplificado ou não simplificado) é validado nos sistemas oficiais do agente operador dentro do calendário divulgado, acompanhando também os avisos do núcleo FIES/ProUni no Portal do Aluno.',
+      },
+      {
+        sender: 'student',
+        content: 'E se for não simplificado, preciso ir até o banco ou consigo resolver tudo online? Vou conferir qual é o meu tipo.',
+      },
+    ],
   },
   {
     studentName: 'Thiago Vasconcelos Dias',
     subject: 'Alteração de data de vencimento',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
+    finalAgentSlug: 'financial',
     status: 'active',
     sentiment: 'neutral',
-    sentimentScore: 0.5,
-    sentimentRationale: 'Consulta sobre troca de data de vencimento.',
-    studentQuestion: 'Posso mudar o vencimento do meu boleto do dia 5 para o dia 15?',
-    agentReply:
-      'A alteração de vencimento depende das datas disponíveis no seu contrato educacional e pode ser solicitada em Portal do Aluno > Financeiro > Solicitações Financeiras > Alteração de Vencimento, passando a valer para parcelas futuras.',
-    kbTitle: 'Alteração de data de vencimento e dados do responsável financeiro',
-  },
-  {
-    studentName: 'Ursula Freitas Barros',
-    subject: 'Bolsas e convênios empresariais',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.82,
-    sentimentRationale: 'Estudante animada com a possibilidade de convênio empresa.',
-    studentQuestion: 'A empresa onde trabalho tem convênio com o Instituto Horizonte. Como solicito o desconto?',
-    agentReply:
-      'Abra um protocolo em Portal do Aluno > Financeiro > Bolsas e Convênios anexando o comprovante atualizado de vínculo empregatício. Os critérios e condições variam conforme o termo do convênio vigente.',
-    kbTitle: 'Bolsas de estudo, descontos institucionais e convênios',
-  },
-  {
-    studentName: 'Vinícius Santana Prado',
-    subject: 'Pendências financeiras e provas',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.85,
-    sentimentRationale: 'Alívio ao confirmar que pode realizar as provas do semestre.',
-    studentQuestion: 'Estou com uma mensalidade atrasada. Isso me impede de fazer as provas desta semana?',
-    agentReply:
-      'Não! Durante o semestre em curso, pendências financeiras não impedem a realização de provas nem a frequência às aulas. A regularização ou acordo será necessária apenas para a rematrícula do próximo semestre.',
-    followUpStudent: 'Que alívio, obrigado pela informação!',
-    followUpAgent: 'Desejamos ótimas provas! Quando quiser consultar opções de regularização, estaremos à disposição.',
-    kbTitle: 'Pendências financeiras, direitos acadêmicos e rematrícula',
+    sentimentScore: 0.51,
+    sentimentRationale: 'Aluno avaliando se vale a pena mudar vencimento considerando desconto.',
+    hoursAgo: 15,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Quero trocar o vencimento do meu boleto do dia 5 pro dia 15. Já vale pra parcela desse mês?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Alteração de data de vencimento e dados do responsável financeiro',
+        content:
+          'A solicitação é feita em **Portal do Aluno > Financeiro > Solicitações Financeiras > Alteração de Vencimento** (conforme datas disponíveis no seu contrato) e, quando aprovada, passa a valer para **parcelas futuras ainda não vencidas**. Vale lembrar que alguns descontos de pontualidade podem depender da data original.',
+      },
+      {
+        sender: 'student',
+        content: 'Hmm, bom saber disso do desconto! Deixa eu checar no meu boleto se eu tenho desconto de pontualidade antes de pedir.',
+      },
+    ],
   },
   {
     studentName: null,
     subject: 'Negociação de débitos',
-    agentSlug: 'financial',
-    agentName: 'Especialista Financeiro',
+    finalAgentSlug: 'financial',
     status: 'active',
     sentiment: 'negative',
-    sentimentScore: 0.68,
-    sentimentRationale: 'Preocupação com parcelas em aberto.',
-    studentQuestion: 'Tenho duas parcelas em aberto e quero negociar para conseguir fazer a rematrícula.',
-    agentReply:
-      'Acesse Portal do Aluno > Financeiro > Negociação de Débitos para consultar propostas padronizadas disponíveis. Se precisar de análise individualizada de parcelamento, podemos transferir para o setor financeiro humano.',
-    kbTitle: 'Orientação geral para negociação de débitos',
-  },
-
-  // ===================== ACADÊMICO (11) =====================
-  {
-    studentName: 'Wanessa Borges Cunha',
-    subject: 'Calendário acadêmico / Início das aulas',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.9,
-    sentimentRationale: 'Agradecimento cordial após saber a previsão de início das aulas.',
-    studentQuestion: 'Quando começam as aulas do próximo semestre?',
-    agentReply:
-      'Conforme o calendário cadastrado para o Instituto Horizonte, a previsão de início do 1º semestre é na primeira segunda-feira de fevereiro e a do 2º semestre na primeira segunda-feira de agosto. Consulte sempre a versão atualizada em Portal do Aluno > Acadêmico > Calendário Acadêmico.',
-    followUpStudent: 'Obrigada!',
-    followUpAgent: 'Por nada! Bons estudos!',
-    kbTitle: 'Calendário acadêmico, início e término das aulas',
-  },
-  {
-    studentName: 'Xavier Moreira Rezende',
-    subject: 'Consulta de disciplinas e grade horária',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'neutral',
-    sentimentScore: 0.52,
-    sentimentRationale: 'Pergunta objetiva sobre grade horária e salas.',
-    studentQuestion: 'Onde vejo minhas disciplinas, professores e salas de aula deste semestre?',
-    agentReply:
-      'Acesse Portal do Aluno > Acadêmico > Minhas Disciplinas e selecione o semestre vigente para visualizar disciplinas, professores, horários e salas/links. A matriz completa do curso fica em Acadêmico > Matriz Curricular.',
-    kbTitle: 'Consulta de disciplinas, grade horária e matriz curricular',
-  },
-  {
-    studentName: 'Yasmin Pacheco Farias',
-    subject: 'Notas, avaliações e frequência',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.83,
-    sentimentRationale: 'Satisfação com a resposta clara sobre boletim.',
-    studentQuestion: 'Como consulto minhas notas parciais e quantas faltas já tenho registradas?',
-    agentReply:
-      'Entre em Portal do Aluno > Acadêmico > Boletim e Frequência e escolha o período letivo para acompanhar notas parciais, trabalhos do AVA e registros de presença/faltas lançados pelos docentes.',
-    kbTitle: 'Consulta de notas, avaliações e frequência',
+    sentimentScore: 0.67,
+    sentimentRationale: 'Estudante preocupado com parcelas em aberto, avaliando oferta de transferência.',
+    hoursAgo: 12,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Estou com duas parcelas atrasadas e quando entrei em Negociação de Débitos no portal não apareceu nenhuma proposta.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Orientação geral para negociação de débitos',
+        content:
+          'Quando não aparece proposta padronizada online em **Financeiro > Negociação de Débitos**, a análise de parcelamento precisa ser feita individualmente pela equipe financeira.\n\n**Deseja que eu transfira este atendimento para um atendente humano do setor financeiro?** *(Responda **Sim** para transferir.)*',
+        handoffOffered: true,
+        handoffReason: 'Sem proposta online de negociação — requer análise individual financeira.',
+      },
+    ],
   },
   {
     studentName: 'Zeca Tavares Machado',
-    subject: 'Segunda chamada de prova e atestado',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
+    subject: 'Segunda chamada de prova e atestado médico',
+    finalAgentSlug: 'academic',
     status: 'active',
     sentiment: 'negative',
-    sentimentScore: 0.66,
-    sentimentRationale: 'Preocupação por ter perdido prova por motivo médico.',
-    studentQuestion: 'Fiquei internado ontem e perdi minha prova. Como peço segunda chamada?',
-    agentReply:
-      'Solicite a segunda chamada em Portal do Aluno > Acadêmico > Solicitação de Segunda Chamada anexando seu atestado médico dentro do prazo do calendário acadêmico. Para afastamentos prolongados, verifique também o Regime de Exercícios Domiciliares na Secretaria Digital.',
-    kbTitle: 'Segunda chamada de prova, revisão de nota e justificativa de faltas',
-  },
-  {
-    studentName: 'Aline Siqueira Campos',
-    subject: 'Atividades complementares',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.88,
-    sentimentRationale: 'Agradecimento após esclarecimento sobre envio de certificados.',
-    studentQuestion: 'Fiz um curso online de 20 horas e participei de uma palestra. Como envio para contar horas complementares?',
-    agentReply:
-      'Acesse Portal do Aluno > Acadêmico > Atividades Complementares, preencha os dados da atividade e anexe os certificados em PDF com seu nome e carga horária para validação pela Coordenação do Curso.',
-    kbTitle: 'Atividades complementares (horas obrigatórias)',
-  },
-  {
-    studentName: 'Bernardo Lemos Queiroz',
-    subject: 'Estágio supervisionado e TCE',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.92,
-    sentimentRationale: 'Estudante animado com aprovação em vaga de estágio.',
-    studentQuestion: 'Consegui um estágio remunerado! Como faço para a faculdade assinar o Termo de Compromisso (TCE)?',
-    agentReply:
-      'Parabéns pela vaga! Antes de iniciar na empresa, cadastre o estágio em Portal do Aluno > Acadêmico > Estágios > Novo Termo de Compromisso (TCE), anexando o TCE e o Plano de Atividades com seguro contra acidentes para assinatura digital da Coordenação de Estágios.',
-    kbTitle: 'Estágio supervisionado (obrigatório e não obrigatório)',
+    sentimentScore: 0.65,
+    sentimentRationale: 'Preocupação por ter perdido avaliação por internação médica.',
+    hoursAgo: 10,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Fiquei internado ontem à noite e perdi a prova de Cálculo hoje cedo. Ainda dá tempo de pedir segunda chamada?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Segunda chamada de prova, revisão de nota e justificativa de faltas',
+        content:
+          'Melhoras para você, Zeca! Sim, você deve abrir o pedido em **Portal do Aluno > Acadêmico > Solicitação de Segunda Chamada** anexando o atestado/laudo médico dentro do prazo previsto no calendário acadêmico. Se o médico indicou afastamento prolongado, também existe o **Regime de Exercícios Domiciliares** pela Secretaria Digital.',
+      },
+      {
+        sender: 'student',
+        content: 'O médico me deu 12 dias de repouso. Vou pegar a foto do laudo aqui pra ver se peço só segunda chamada ou regime domiciliar.',
+      },
+    ],
   },
   {
     studentName: 'Clarice Medeiros Braga',
-    subject: 'Trabalho de Conclusão de Curso (TCC)',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
+    subject: 'Orientador e normas do TCC',
+    finalAgentSlug: 'academic',
     status: 'active',
     sentiment: 'neutral',
-    sentimentScore: 0.54,
-    sentimentRationale: 'Dúvida organizada sobre orientador e banca de TCC.',
-    studentQuestion: 'Como escolho meu orientador de TCC e onde pego o modelo ABNT da faculdade?',
-    agentReply:
-      'O Manual de Normas (ABNT/template institucional) e o cronograma ficam disponíveis na disciplina de TCC no AVA. A vinculação com o docente orientador é feita conforme as linhas de pesquisa divulgadas pela Coordenação do Curso.',
-    kbTitle: 'Trabalho de Conclusão de Curso (TCC)',
-  },
-  {
-    studentName: 'Daniela Rezende Amaral',
-    subject: 'Ambiente Virtual (AVA) e acesso',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.81,
-    sentimentRationale: 'Problema resolvido com redefinição de senha no AVA.',
-    studentQuestion: 'Esqueci minha senha do AVA e preciso entregar um trabalho hoje!',
-    agentReply:
-      'Na tela de login do AVA, clique em "Recuperar senha" para receber o link de redefinição no seu e-mail cadastrado. Você também pode acessar pelo atalho "Acessar AVA" dentro do Portal do Aluno.',
-    followUpStudent: 'Consegui recuperar e enviar o trabalho, muito obrigada!',
-    followUpAgent: 'Que ótima notícia! Sempre salve o comprovante de envio do AVA.',
-    kbTitle: 'Ambiente Virtual de Aprendizagem (AVA) e suporte de acesso',
+    sentimentScore: 0.55,
+    sentimentRationale: 'Estudante organizando início do TCC no AVA.',
+    hoursAgo: 8,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi! Começo o TCC esse semestre e queria saber onde pego o template ABNT da faculdade e como escolho o orientador.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Trabalho de Conclusão de Curso (TCC)',
+        content:
+          'O Manual de Normas (ABNT/template) e o cronograma de entregas ficam dentro da própria disciplina de **TCC no AVA**. A vinculação ao docente orientador segue as linhas de pesquisa divulgadas pela Coordenação do seu curso.',
+      },
+      {
+        sender: 'student',
+        content: 'Vou entrar na sala do TCC no AVA agora pra ver a lista de professores orientadores, se não achar te aviso aqui.',
+      },
+    ],
   },
   {
     studentName: 'Eduardo Pimentel Moraes',
-    subject: 'Dependência (DP) e adaptação',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
+    subject: 'Dependência (DP) em matriz antiga',
+    finalAgentSlug: 'academic',
     status: 'active',
     sentiment: 'negative',
-    sentimentScore: 0.64,
-    sentimentRationale: 'Preocupação por reprovação em disciplina de matriz antiga.',
-    studentQuestion: 'Reprovei em uma matéria e preciso fazer DP, mas não aparece turma aberta no meu turno.',
-    agentReply:
-      'Na janela de rematrícula ou ajuste de grade, verifique se há oferta em contraturno ou formato digital autorizado. Caso não haja turma aberta (por matriz antiga ou condição de concluinte), solicite avaliação de Regime Especial / Equivalência à Coordenação pela Secretaria Digital.',
-    kbTitle: 'Dependência (DP), adaptação curricular e disciplina em regime especial',
+    sentimentScore: 0.62,
+    sentimentRationale: 'Preocupação por não encontrar turma aberta para disciplina pendente.',
+    hoursAgo: 6,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Preciso fazer uma DP de Estatística Aplicada mas essa matéria não existe mais na grade nova. Como faço pra não atrasar minha formatura?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Dependência (DP), adaptação curricular e disciplina em regime especial',
+        content:
+          'Quando uma disciplina de matriz antiga não possui turma aberta no semestre — especialmente para alunos concluintes — você deve solicitar avaliação de **Regime Especial / Equivalência** junto à Coordenação do Curso pela Secretaria Digital.',
+      },
+      {
+        sender: 'student',
+        content: 'Boa, vou verificar o código exato da disciplina no meu histórico pra abrir o protocolo certinho.',
+      },
+    ],
   },
   {
-    studentName: 'Fernanda Carvalho Teles',
-    subject: 'Biblioteca física e digital',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.86,
-    sentimentRationale: 'Satisfação com acesso 24h à biblioteca digital.',
-    studentQuestion: 'Como acesso os e-books da biblioteca digital pelo computador de casa?',
-    agentReply:
-      'Entre em Portal do Aluno > Acadêmico > Biblioteca Virtual utilizando seu login institucional para acessar e-books, periódicos e bases científicas 24h.',
-    kbTitle: 'Biblioteca física e biblioteca digital',
+    studentName: 'Xavier Moreira Rezende',
+    subject: 'Disciplina ausente no AVA',
+    finalAgentSlug: 'academic',
+    status: 'active',
+    sentiment: 'neutral',
+    sentimentScore: 0.52,
+    sentimentRationale: 'Aluno verificando sincronização após ajuste de grade.',
+    hoursAgo: 4,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Incluí uma matéria optativa no ajuste de grade agora há pouco, mas ela ainda não apareceu no meu AVA.',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Ambiente Virtual de Aprendizagem (AVA) e suporte de acesso',
+        content:
+          'Após o ajuste de grade, a sincronização das salas virtuais no AVA ocorre automaticamente depois do processamento do sistema. Se a disciplina continuar sem aparecer após a atualização, vale abrir protocolo de suporte técnico — ou me avisar aqui para encaminharmos.',
+      },
+      {
+        sender: 'student',
+        content: 'Ah beleza, acabei de incluir faz uns 15 minutos. Vou aguardar um pouco e atualizar a página.',
+      },
+    ],
   },
-  {
-    studentName: 'Gustavo Neres Alencar',
-    subject: 'Monitoria, pesquisa e extensão',
-    agentSlug: 'academic',
-    agentName: 'Especialista Acadêmico',
-    status: 'resolved',
-    sentiment: 'positive',
-    sentimentScore: 0.9,
-    sentimentRationale: 'Interesse positivo em participar de iniciação científica.',
-    studentQuestion: 'Quero me inscrever para monitoria ou iniciação científica no próximo semestre. Onde vejo os editais?',
-    agentReply:
-      'Os editais de Monitoria Acadêmica, Iniciação Científica (IC) e Projetos de Extensão são publicados semestralmente em Portal do Aluno > Acadêmico > Pesquisa, Monitoria e Extensão.',
-    kbTitle: 'Monitoria acadêmica, iniciação científica e projetos de extensão',
-  },
-
-  // ===================== GENERALISTA / TRIAGEM / HUMANO (3) =====================
   {
     studentName: 'Helena Sales Dantas',
     subject: 'Triagem — aguardando detalhes',
-    agentSlug: 'generalist',
-    agentName: 'Agente Generalista',
+    finalAgentSlug: 'generalist',
     status: 'active',
     sentiment: 'neutral',
     sentimentScore: 0.5,
-    sentimentRationale: 'Mensagem inicial genérica aguardando detalhamento.',
-    studentQuestion: 'Olá, preciso resolver um problema com minha faculdade.',
-    agentReply:
-      'Com certeza posso ajudar! Para encaminhar você ao especialista certo do Instituto Horizonte, poderia me dar um pouco mais de detalhes? Sua dúvida está relacionada a Matrícula e Documentação, Financeiro ou Acadêmico?',
+    sentimentRationale: 'Agente Generalista solicitou esclarecimento sobre qual área precisa de ajuda.',
+    hoursAgo: 2,
+    turns: [
+      {
+        sender: 'student',
+        content: 'Olá, boa noite! Preciso resolver um problema com a minha faculdade.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        content:
+          'Boa noite, Helena! Com certeza posso ajudar. Para encaminhar você ao especialista certo do Instituto Horizonte, poderia me contar um pouco mais de detalhes? Sua dúvida é sobre:\n\n• **Matrícula e Documentação** (documentos, rematrícula, declarações, trancamento)\n• **Financeiro** (boletos, mensalidades, pagamentos, bolsas)\n• **Acadêmico** (calendário, disciplinas, notas, AVA, estágio ou TCC)',
+      },
+    ],
+  },
+
+  // =========================================================================
+  // 32–37: AGUARDANDO ATENDIMENTO HUMANO (awaiting_human) — transferência real
+  //        com confirmação em 2 etapas ou pedido explícito + agentes pausados!
+  // =========================================================================
+  {
+    studentName: 'Otávio Ramos Vieira',
+    subject: 'Multa e juros por atraso',
+    finalAgentSlug: 'financial',
+    status: 'awaiting_human',
+    sentiment: 'negative',
+    sentimentScore: 0.76,
+    sentimentRationale: 'Informação ausente na base + confirmação de transferência para humano.',
+    hoursAgo: 19,
+    handoffReason: 'Consulta sobre valor ou percentual exato de multa/juros por atraso não cadastrado na base oficial.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'Oi, meu boleto venceu há 4 dias. Qual é o valor exato da multa e dos juros por dia que vou pagar?',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        handoffOffered: true,
+        handoffReason: 'Consulta sobre valor ou percentual exato de multa/juros por atraso não cadastrado na base oficial.',
+        content:
+          'Não encontrei o percentual exato de multa ou juros cadastrado na base oficial da área Financeira do Instituto Horizonte, e prefiro não repassar nenhum valor impreciso.\n\n**Deseja que eu transfira este atendimento para um atendente humano** do setor financeiro para verificar sua parcela com segurança? *(Responda **Sim** para transferir.)*',
+      },
+      {
+        sender: 'student',
+        content: 'Sim, pode transferir por favor. Quero o valor certinho atualizado.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'Consulta sobre valor ou percentual exato de multa/juros por atraso não cadastrado na base oficial.',
+        content:
+          'Perfeito! Estou transferindo seu atendimento agora mesmo para um atendente humano do setor financeiro. Sua conversa foi marcada como **Aguardando atendimento humano** e os assistentes digitais foram pausados neste atendimento.',
+      },
+      {
+        sender: 'student',
+        content: 'Obrigado, meu RA é 202610482, parcela com vencimento dia 10.',
+      },
+    ],
   },
   {
-    studentName: 'Igor Fonseca Bezerra',
-    subject: 'Solicitação de atendimento humano',
-    agentSlug: 'generalist',
-    agentName: 'Agente Generalista',
+    studentName: 'Rafael Guimarães Castro',
+    subject: 'Pagamento em duplicidade e estorno',
+    finalAgentSlug: 'financial',
     status: 'awaiting_human',
-    sentiment: 'neutral',
-    sentimentScore: 0.55,
-    sentimentRationale: 'Pedido direto e educado por atendimento humano.',
-    studentQuestion: 'Bom dia, quero falar diretamente com uma pessoa da secretaria.',
-    agentReply:
-      'Perfeito! Estou transferindo seu atendimento agora mesmo para um atendente humano da equipe do Instituto Horizonte. Os assistentes digitais foram pausados nesta conversa.',
-    handoffReason: 'O estudante solicitou explicitamente transferência para um atendente humano.',
+    sentiment: 'negative',
+    sentimentScore: 0.89,
+    sentimentRationale: 'Frustração por cobrança duplicada e confirmação explícita de atendimento humano.',
+    hoursAgo: 14,
+    handoffReason: 'Pagamento em duplicidade — requer análise individual da ficha financeira para estorno.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'Paguei o boleto pelo Pix e o débito automático do cartão cobrou a mesma mensalidade de novo! Preciso do estorno urgente.',
+      },
+      {
+        sender: 'agent',
+        ...A_FIN,
+        kbTitle: 'Contestação de cobrança, pagamento em duplicidade e estorno',
+        handoffOffered: true,
+        handoffReason: 'Pagamento em duplicidade — requer análise individual da ficha financeira para estorno.',
+        content:
+          'Sinto muito pelo transtorno, Rafael. Para casos de duplicidade, o procedimento é reunir os dois comprovantes completos e abrir protocolo em **Financeiro > Revisão de Cobrança / Estorno**.\n\nComo se trata de uma análise individual da sua ficha financeira, **deseja que eu transfira esta conversa agora para um atendente humano** acompanhar o caso?',
+      },
+      {
+        sender: 'student',
+        content: 'Sim, transfere agora por favor, já estou com os dois comprovantes aqui.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'Pagamento em duplicidade — requer análise individual da ficha financeira para estorno.',
+        content:
+          'Transferência concluída! Sua conversa foi registrada como **Aguardando atendimento humano** e os agentes digitais não enviarão mais mensagens automáticas aqui.',
+      },
+      {
+        sender: 'student',
+        content: 'Fico no aguardo, protocolo aberto sob número #FIN-9034.',
+      },
+    ],
+  },
+  {
+    studentName: 'Felipe Martins Nogueira',
+    subject: 'Trancamento de matrícula com bloqueio no portal',
+    finalAgentSlug: 'enrollment',
+    status: 'awaiting_human',
+    sentiment: 'negative',
+    sentimentScore: 0.82,
+    sentimentRationale: 'Estudante relatou erro no portal ao tentar trancar e pediu atendimento humano.',
+    hoursAgo: 9,
+    handoffReason: 'Estudante informou erro/opção indisponível ao solicitar trancamento e pediu atendimento humano.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'Preciso trancar minha matrícula este semestre por motivos de saúde na família, como faço?',
+      },
+      {
+        sender: 'agent',
+        ...A_ENR,
+        kbTitle: 'Trancamento de matrícula, destrancamento e cancelamento de vínculo',
+        content:
+          'O trancamento de matrícula é solicitado em **Portal do Aluno > Secretaria Digital > Solicitação de Trancamento**, respeitando a janela do calendário acadêmico. Lembre-se de que apenas deixar de assistir às aulas não efetiva o trancamento.',
+      },
+      {
+        sender: 'student',
+        content: 'Já entrei exatamente nesse menu e o botão aparece desabilitado pra mim. Quero falar com uma pessoa da secretaria.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'Estudante informou erro/opção indisponível ao solicitar trancamento e pediu atendimento humano.',
+        content:
+          'Compreendo perfeitamente, Felipe. Estou transferindo seu atendimento agora mesmo para um atendente humano da Secretaria Acadêmica. Os assistentes digitais foram pausados nesta conversa.',
+      },
+    ],
   },
   {
     studentName: 'Juliana Xavier Sampaio',
     subject: 'Reclamação formal / Ouvidoria',
-    agentSlug: 'generalist',
-    agentName: 'Agente Generalista',
+    finalAgentSlug: 'generalist',
     status: 'awaiting_human',
     sentiment: 'negative',
-    sentimentScore: 0.92,
-    sentimentRationale: 'Frustração elevada e menção à ouvidoria com confirmação de transferência.',
-    studentQuestion: 'Estou muito insatisfeita com a demora no meu requerimento, vou abrir reclamação na ouvidoria!',
-    agentReply:
-      'Entendo a importância da sua situação. Como este caso exige análise direta da nossa equipe, você gostaria que eu transferisse este atendimento para um atendente humano?',
-    followUpStudent: 'Sim, quero falar com alguém agora.',
-    followUpAgent:
-      'Transferência concluída! Sua conversa está marcada como Aguardando atendimento humano e os assistentes digitais foram pausados.',
-    handoffReason: 'Reclamação formal / ouvidoria confirmada para atendimento humano prioritário.',
+    sentimentScore: 0.94,
+    sentimentRationale: 'Frustração intensa com demora em protocolo e menção explícita à Ouvidoria.',
+    hoursAgo: 5,
+    handoffReason: 'Reclamação formal sobre demora de protocolo com menção à Ouvidoria — confirmada para humano.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'ISSO É UM ABSURDO!! Faz semanas que abri um protocolo de aproveitamento e ninguém responde nada, vou registrar reclamação na ouvidoria!',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffOffered: true,
+        handoffReason: 'Reclamação formal sobre demora de protocolo com menção à Ouvidoria.',
+        content:
+          'Entendo perfeitamente sua insatisfação, Juliana, e quero garantir que seu protocolo seja verificado com prioridade. **Você gostaria que eu transferisse este atendimento agora para um atendente humano?** *(Responda **Sim** para transferir.)*',
+      },
+      {
+        sender: 'student',
+        content: 'Sim! Quero falar com alguém que resolva isso logo.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'Reclamação formal sobre demora de protocolo com menção à Ouvidoria — confirmada para humano.',
+        content:
+          'Pronto! Transferimos sua conversa com prioridade para nossa equipe humana. O status foi alterado para **Aguardando atendimento humano** e os agentes digitais foram pausados.',
+      },
+      {
+        sender: 'student',
+        content: 'Número do protocolo parado: SEC-2026-4419.',
+      },
+    ],
+  },
+  {
+    studentName: 'Igor Fonseca Bezerra',
+    subject: 'Solicitação de atendimento humano',
+    finalAgentSlug: 'generalist',
+    status: 'awaiting_human',
+    sentiment: 'neutral',
+    sentimentScore: 0.55,
+    sentimentRationale: 'Pedido educado e direto por atendimento humano.',
+    hoursAgo: 3,
+    handoffReason: 'O estudante solicitou explicitamente transferência para um atendente humano.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'Bom dia! Tenho uma situação bem específica sobre equivalência de diploma estrangeiro, prefiro falar direto com um atendente humano.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'O estudante solicitou explicitamente transferência para um atendente humano.',
+        content:
+          'Perfeito, Igor! Estou transferindo seu atendimento agora mesmo para um atendente humano da equipe do Instituto Horizonte. Sua conversa está marcada como **Aguardando atendimento humano** e os assistentes digitais foram pausados.',
+      },
+    ],
+  },
+  {
+    studentName: 'Lucas Andrade Bastos',
+    subject: 'Revisão de nota divergente',
+    finalAgentSlug: 'academic',
+    status: 'awaiting_human',
+    sentiment: 'negative',
+    sentimentScore: 0.79,
+    sentimentRationale: 'Estudante relatou divergência de nota após já ter falado com professor e confirmou transferência.',
+    hoursAgo: 1,
+    handoffReason: 'Divergência no lançamento de nota já tratada com o docente — requer análise da Coordenação.',
+    turns: [
+      {
+        sender: 'student',
+        content: 'Tirei 8,5 na P2 de Direito Civil mas lançaram 5,8 invertido no boletim! Como eu corrijo isso?',
+      },
+      {
+        sender: 'agent',
+        ...A_ACA,
+        kbTitle: 'Segunda chamada de prova, revisão de nota e justificativa de faltas',
+        content:
+          'O primeiro passo é falar diretamente com o professor da disciplina pelo AVA para correção do lançamento. Caso a divergência persista, você deve abrir protocolo em **Secretaria Digital > Pedido de Revisão de Avaliação** dentro do prazo após a publicação da nota.',
+      },
+      {
+        sender: 'student',
+        content: 'Já falei com o professor semana passada, ele disse que o sistema travou o lançamento dele e mandou eu falar com a coordenação. Não adiantou tentar pelo portal.',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffOffered: true,
+        handoffReason: 'Divergência no lançamento de nota já tratada com o docente — requer análise da Coordenação.',
+        content:
+          'Entendi, Lucas! Como o professor já confirmou o bloqueio no sistema, a equipe humana da Coordenação Acadêmica precisa intervir diretamente.\n\n**Deseja que eu transfira este atendimento agora para um atendente humano?** *(Responda **Sim** para transferir.)*',
+      },
+      {
+        sender: 'student',
+        content: 'Sim, por favor!',
+      },
+      {
+        sender: 'agent',
+        ...A_GEN,
+        handoffTriggered: true,
+        handoffReason: 'Divergência no lançamento de nota já tratada com o docente — requer análise da Coordenação.',
+        content:
+          'Transferido! Sua conversa foi marcada como **Aguardando atendimento humano** e os assistentes digitais foram pausados para que a equipe humana assuma diretamente.',
+      },
+    ],
   },
 ];
 
 async function run() {
   const db = await initDatabase();
-  console.log(`Conectado ao banco (${db.driverName}). Inserindo ${SIMULATED_CHATS.length} conversas simuladas...`);
+  const removed = await db.clearAllConversations();
+  console.log(`Conectado ao banco (${db.driverName}). Limpou ${removed} conversas anteriores.`);
+  console.log(`Inserindo ${SIMULATED_CHATS.length} conversas realistas multi-turno...`);
 
-  for (let i = 0; i < SIMULATED_CHATS.length; i++) {
-    const spec = SIMULATED_CHATS[i];
+  const nowMs = Date.now();
+
+  for (const spec of SIMULATED_CHATS) {
+    let cursorMs = nowMs - spec.hoursAgo * 3600 * 1000;
+    const convCreatedIso = new Date(cursorMs).toISOString();
 
     const conv = await db.createConversation({
       studentName: spec.studentName,
       channel: 'web',
       subject: spec.subject,
+      createdAt: convCreatedIso,
     });
 
     await db.addMessage({
@@ -591,101 +1448,86 @@ async function run() {
       agentName: 'Agente Generalista',
       content: WELCOME_MESSAGE,
       metadata: { intent: 'boas_vindas', confidence: 1 },
+      createdAt: convCreatedIso,
     });
 
-    const studentMsg = await db.addMessage({
-      conversationId: conv.id,
-      senderType: 'student',
-      content: spec.studentQuestion,
-    });
+    let lastStudentMsgId: string | null = null;
+    let sentimentRecorded = false;
 
-    await db.createSentimentAnalysis({
-      conversationId: conv.id,
-      messageId: studentMsg.id,
-      sentiment: spec.sentiment,
-      score: spec.sentimentScore,
-      method: 'heuristic',
-      rationale: spec.sentimentRationale,
-    });
+    for (const turn of spec.turns) {
+      cursorMs += (turn.delaySeconds ?? 42) * 1000;
+      const msgIso = new Date(cursorMs).toISOString();
 
-    const hasFollowUp = Boolean(spec.followUpStudent && spec.followUpAgent);
-    const handoffOnFirstReply = spec.status === 'awaiting_human' && !hasFollowUp;
-
-    let handoffId: string | undefined;
-    if (handoffOnFirstReply) {
-      const h = await db.createHandoff({
-        conversationId: conv.id,
-        triggerMessageId: studentMsg.id,
-        subject: spec.subject,
-        reason: spec.handoffReason || 'Encaminhamento para atendimento humano.',
-      });
-      handoffId = h.id;
-    }
-
-    await db.addMessage({
-      conversationId: conv.id,
-      senderType: 'agent',
-      agentSlug: spec.agentSlug,
-      agentName: spec.agentName,
-      content: spec.agentReply,
-      metadata: {
-        routedBy: 'generalist',
-        kbArticleTitles: spec.kbTitle ? [spec.kbTitle] : [],
-        handoffTriggered: handoffOnFirstReply,
-        handoffOffered: spec.status === 'awaiting_human' && hasFollowUp,
-        handoffId,
-        handoffReason: handoffOnFirstReply ? spec.handoffReason : undefined,
-      },
-    });
-
-    if (spec.followUpStudent && spec.followUpAgent) {
-      const followStudentMsg = await db.addMessage({
-        conversationId: conv.id,
-        senderType: 'student',
-        content: spec.followUpStudent,
-      });
-
-      let secondHandoffId: string | undefined;
-      if (spec.status === 'awaiting_human') {
-        const h = await db.createHandoff({
+      if (turn.sender === 'student') {
+        const msg = await db.addMessage({
           conversationId: conv.id,
-          triggerMessageId: followStudentMsg.id,
-          subject: spec.subject,
-          reason: spec.handoffReason || 'Estudante confirmou transferência para atendimento humano.',
+          senderType: 'student',
+          content: turn.content,
+          createdAt: msgIso,
         });
-        secondHandoffId = h.id;
-      }
+        lastStudentMsgId = msg.id;
 
-      await db.addMessage({
-        conversationId: conv.id,
-        senderType: 'agent',
-        agentSlug: spec.status === 'awaiting_human' ? 'generalist' : spec.agentSlug,
-        agentName: spec.status === 'awaiting_human' ? 'Agente Generalista' : spec.agentName,
-        content: spec.followUpAgent,
-        metadata: {
-          routedBy: 'generalist',
-          handoffTriggered: spec.status === 'awaiting_human',
-          handoffId: secondHandoffId,
-          handoffReason: spec.status === 'awaiting_human' ? spec.handoffReason : undefined,
-        },
-      });
+        if (!sentimentRecorded) {
+          await db.createSentimentAnalysis({
+            conversationId: conv.id,
+            messageId: msg.id,
+            sentiment: spec.sentiment,
+            score: spec.sentimentScore,
+            method: 'heuristic',
+            rationale: spec.sentimentRationale,
+          });
+          sentimentRecorded = true;
+        }
+      } else {
+        let handoffId: string | undefined;
+        if (turn.handoffTriggered) {
+          const h = await db.createHandoff({
+            conversationId: conv.id,
+            triggerMessageId: lastStudentMsgId,
+            subject: spec.subject,
+            reason: turn.handoffReason || spec.handoffReason || 'Encaminhamento para atendimento humano.',
+          });
+          handoffId = h.id;
+        }
+
+        await db.addMessage({
+          conversationId: conv.id,
+          senderType: turn.sender,
+          agentSlug: turn.agentSlug ?? null,
+          agentName: turn.agentName ?? null,
+          content: turn.content,
+          metadata: {
+            routedBy: turn.routedBy,
+            kbArticleTitles: turn.kbTitle ? [turn.kbTitle] : [],
+            handoffOffered: Boolean(turn.handoffOffered),
+            offeredHandoffSubject: turn.handoffOffered ? spec.subject : undefined,
+            offeredHandoffReason: turn.handoffOffered ? turn.handoffReason : undefined,
+            handoffTriggered: Boolean(turn.handoffTriggered),
+            handoffId,
+            handoffReason: turn.handoffTriggered ? turn.handoffReason : undefined,
+          },
+          createdAt: msgIso,
+        });
+      }
     }
 
     await db.updateConversation(conv.id, {
       subject: spec.subject,
-      currentAgentSlug: spec.agentSlug,
+      currentAgentSlug: spec.finalAgentSlug,
       status: spec.status,
       sentiment: spec.sentiment,
-      closedAt: spec.status === 'resolved' ? new Date().toISOString() : null,
+      closedAt: spec.status === 'resolved' ? new Date(cursorMs + 15_000).toISOString() : null,
+      updatedAt: new Date(cursorMs + 15_000).toISOString(),
     });
   }
 
   const metrics = await db.getDashboardMetrics();
-  console.log(`\nConcluído! Total de conversas no banco agora: ${metrics.totalConversations}`);
+  console.log(`\nConcluído! Total de conversas: ${metrics.totalConversations}`);
   console.log(
-    `Status -> Em andamento: ${metrics.activeConversations} | Finalizadas: ${metrics.resolvedConversations} | Aguardando humano: ${metrics.awaitingHumanConversations}`
+    `Status -> Finalizadas: ${metrics.resolvedConversations} | Em andamento: ${metrics.activeConversations} | Aguardando humano: ${metrics.awaitingHumanConversations}`
   );
   console.log(`Total de mensagens: ${metrics.totalMessages}`);
+  process.exit(0);
 }
 
 run().catch((err) => {

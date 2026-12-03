@@ -297,6 +297,7 @@ export class SupabaseRepository implements DatabaseRepository {
     studentName?: string | null;
     channel?: 'web' | 'whatsapp_waha' | 'api';
     subject?: string;
+    createdAt?: string;
   }): Promise<Conversation> {
     const { data, error } = await this.client
       .from('conversations')
@@ -307,6 +308,7 @@ export class SupabaseRepository implements DatabaseRepository {
         current_agent_slug: 'generalist',
         status: 'active',
         sentiment: 'neutral',
+        ...(input.createdAt ? { created_at: input.createdAt, updated_at: input.createdAt } : {}),
       })
       .select('*, agents(name)')
       .single();
@@ -370,9 +372,10 @@ export class SupabaseRepository implements DatabaseRepository {
       status: ConversationStatus;
       sentiment: SentimentLabel;
       closedAt: string | null;
+      updatedAt: string;
     }>
   ): Promise<Conversation | null> {
-    const updateData: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    const updateData: Record<string, unknown> = { updated_at: patch.updatedAt ?? new Date().toISOString() };
     if (patch.studentName !== undefined) updateData.student_name = patch.studentName;
     if (patch.subject !== undefined) updateData.subject = patch.subject;
     if (patch.currentAgentSlug !== undefined) updateData.current_agent_slug = patch.currentAgentSlug;
@@ -405,6 +408,7 @@ export class SupabaseRepository implements DatabaseRepository {
     agentName?: string | null;
     content: string;
     metadata?: MessageMetadata;
+    createdAt?: string;
   }): Promise<Message> {
     const { data, error } = await this.client
       .from('messages')
@@ -415,6 +419,7 @@ export class SupabaseRepository implements DatabaseRepository {
         agent_name: input.agentName ?? null,
         content: input.content,
         metadata: input.metadata ?? {},
+        ...(input.createdAt ? { created_at: input.createdAt } : {}),
       })
       .select('*')
       .single();

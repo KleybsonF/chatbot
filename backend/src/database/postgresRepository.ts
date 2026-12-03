@@ -418,9 +418,10 @@ export class PostgresRepository implements DatabaseRepository {
     studentName?: string | null;
     channel?: 'web' | 'whatsapp_waha' | 'api';
     subject?: string;
+    createdAt?: string;
   }): Promise<Conversation> {
     const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+    const now = input.createdAt ?? new Date().toISOString();
     await this.pool.query(
       `INSERT INTO conversations (
         id, student_id, student_name, channel, subject, current_agent_slug, status, sentiment, created_at, updated_at
@@ -507,11 +508,12 @@ export class PostgresRepository implements DatabaseRepository {
       status: ConversationStatus;
       sentiment: SentimentLabel;
       closedAt: string | null;
+      updatedAt: string;
     }>
   ): Promise<Conversation | null> {
     const current = await this.getConversationById(id);
     if (!current) return null;
-    const now = new Date().toISOString();
+    const now = patch.updatedAt ?? new Date().toISOString();
 
     await this.pool.query(
       `UPDATE conversations SET
@@ -546,9 +548,10 @@ export class PostgresRepository implements DatabaseRepository {
     agentName?: string | null;
     content: string;
     metadata?: MessageMetadata;
+    createdAt?: string;
   }): Promise<Message> {
     const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+    const now = input.createdAt ?? new Date().toISOString();
     await this.pool.query(
       `INSERT INTO messages (
         id, conversation_id, sender_type, agent_slug, agent_name, content, metadata_json, created_at

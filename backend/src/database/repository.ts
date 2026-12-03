@@ -88,6 +88,7 @@ export interface DatabaseRepository {
     studentName?: string | null;
     channel?: 'web' | 'whatsapp_waha' | 'api';
     subject?: string;
+    createdAt?: string;
   }): Promise<Conversation>;
   getConversationById(id: string): Promise<Conversation | null>;
   getConversationDetail(id: string): Promise<ConversationDetail | null>;
@@ -101,6 +102,7 @@ export interface DatabaseRepository {
       status: ConversationStatus;
       sentiment: SentimentLabel;
       closedAt: string | null;
+      updatedAt: string;
     }>
   ): Promise<Conversation | null>;
   clearAllConversations(): Promise<number>;
@@ -113,6 +115,7 @@ export interface DatabaseRepository {
     agentName?: string | null;
     content: string;
     metadata?: MessageMetadata;
+    createdAt?: string;
   }): Promise<Message>;
   listMessages(conversationId: string): Promise<Message[]>;
 

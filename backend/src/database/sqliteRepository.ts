@@ -461,9 +461,10 @@ export class SqliteRepository implements DatabaseRepository {
     studentName?: string | null;
     channel?: 'web' | 'whatsapp_waha' | 'api';
     subject?: string;
+    createdAt?: string;
   }): Promise<Conversation> {
     const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+    const now = input.createdAt ?? new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO conversations (
@@ -552,11 +553,12 @@ export class SqliteRepository implements DatabaseRepository {
       status: ConversationStatus;
       sentiment: SentimentLabel;
       closedAt: string | null;
+      updatedAt: string;
     }>
   ): Promise<Conversation | null> {
     const current = await this.getConversationById(id);
     if (!current) return null;
-    const now = new Date().toISOString();
+    const now = patch.updatedAt ?? new Date().toISOString();
 
     this.db
       .prepare(
@@ -593,9 +595,10 @@ export class SqliteRepository implements DatabaseRepository {
     agentName?: string | null;
     content: string;
     metadata?: MessageMetadata;
+    createdAt?: string;
   }): Promise<Message> {
     const id = crypto.randomUUID();
-    const now = new Date().toISOString();
+    const now = input.createdAt ?? new Date().toISOString();
     this.db
       .prepare(
         `INSERT INTO messages (
