@@ -7,6 +7,7 @@ import { buildLocalSpecialistResponse } from './localFallbackEngine.js';
 interface GeminiSpecialistPayload {
   answer?: string;
   answeredFromKnowledgeBase?: boolean;
+  offerHumanHandoff?: boolean;
   requiresHumanHandoff?: boolean;
   handoffReason?: string;
   usedArticleIds?: string[];
@@ -16,6 +17,7 @@ export interface SpecialistResponse {
   answer: string;
   answeredFromKnowledgeBase: boolean;
   requiresHumanHandoff: boolean;
+  offerHumanHandoff: boolean;
   handoffReason?: string;
   usedArticles: KnowledgeArticle[];
   aiMode: AIMode;
@@ -32,17 +34,16 @@ export class SpecialistAgent {
     if (!params.agent.categorySlug) {
       return {
         answer:
-          'Este especialista não possui uma categoria de base de conhecimento vinculada no momento. Estou encaminhando sua solicitação para atendimento humano.',
+          'Este especialista não possui uma categoria de base de conhecimento vinculada no momento. Deseja que eu transfira sua conversa para um atendente humano? *(Responda **Sim** para transferir.)*',
         answeredFromKnowledgeBase: false,
-        requiresHumanHandoff: true,
+        requiresHumanHandoff: false,
+        offerHumanHandoff: true,
         handoffReason: `Especialista ${params.agent.name} sem categoria de base de conhecimento configurada.`,
         usedArticles: [],
         aiMode: getLLMClient().isConfigured() ? 'gemini' : 'local-fallback',
       };
     }
 
-    // 1. Consulta estritamente a base de conhecimento da categoria do especialista
-    // Se a mensagem for curta/follow-up, combinamos com a última mensagem do aluno para recuperar contexto
     let searchQuery = params.studentMessage;
     if (params.studentMessage.trim().split(/\s+/).length <= 4 && params.history.length > 0) {
       const prevStudentMsg = [...params.history].reverse().find((m) => m.senderType === 'student');
@@ -54,14 +55,14 @@ export class SpecialistAgent {
     const retrieval = await this.retriever.searchByCategory(params.agent.categorySlug, searchQuery, 3);
     const candidateArticles = retrieval.articles.map((r) => r.article);
 
-    // 2. Se o retriever detectou ausência explícita de dado sensível/específico (ex: valor exato de multa),
-    // bloqueia imediatamente qualquer chance de alucinação e aciona encaminhamento humano!
+    // Proteção anti-alucinação: não inventa valores/multas ausentes e PERGUNTA se o aluno quer transferir
     if (retrieval.missingSpecificInfoReason) {
       const fallback = buildLocalSpecialistResponse({ agent: params.agent, retrieval });
       return {
         answer: fallback.answer,
         answeredFromKnowledgeBase: false,
-        requiresHumanHandoff: true,
+        requiresHumanHandoff: false,
+        offerHumanHandoff: true,
         handoffReason: retrieval.missingSpecificInfoReason,
         usedArticles: [],
         aiMode: getLLMClient().isConfigured() ? 'gemini' : 'local-fallback',
@@ -81,29 +82,38 @@ export class SpecialistAgent {
       if (raw && raw.answer?.trim()) {
         const usedIds = new Set(raw.usedArticleIds ?? []);
         const usedArticles = candidateArticles.filter((a) => usedIds.has(a.id));
-        const requiresHandoff = Boolean(raw.requiresHumanHandoff) || raw.answeredFromKnowledgeBase === false;
+        const shouldOfferHandoff =
+          Boolean(raw.offerHumanHandoff) ||
+          Boolean(raw.requiresHumanHandoff) ||
+          raw.answeredFromKnowledgeBase === false;
 
         return {
           answer: raw.answer.trim(),
           answeredFromKnowledgeBase: Boolean(raw.answeredFromKnowledgeBase),
-          requiresHumanHandoff: requiresHandoff,
-          handoffReason: requiresHandoff
+          requiresHumanHandoff: false,
+          offerHumanHandoff: shouldOfferHandoff,
+          handoffReason: shouldOfferHandoff
             ? raw.handoffReason?.trim() ||
               `Informações insuficientes na base do ${params.agent.name} para responder com segurança.`
             : undefined,
-          usedArticles: usedArticles.length > 0 ? usedArticles : raw.answeredFromKnowledgeBase ? candidateArticles.slice(0, 1) : [],
+          usedArticles:
+            usedArticles.length > 0
+              ? usedArticles
+              : raw.answeredFromKnowledgeBase
+                ? candidateArticles.slice(0, 1)
+                : [],
           aiMode: 'gemini',
         };
       }
     }
 
-    // 3. Fallback local estritamente fundamentado na base de conhecimento
     const local = buildLocalSpecialistResponse({ agent: params.agent, retrieval });
     const usedSet = new Set(local.usedArticleIds);
     return {
       answer: local.answer,
       answeredFromKnowledgeBase: local.answeredFromKnowledgeBase,
       requiresHumanHandoff: local.requiresHumanHandoff,
+      offerHumanHandoff: local.offerHumanHandoff,
       handoffReason: local.handoffReason || undefined,
       usedArticles: candidateArticles.filter((a) => usedSet.has(a.id)),
       aiMode: 'local-fallback',

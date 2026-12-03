@@ -15,6 +15,7 @@ export interface OrchestrationOutput {
   confidence: number;
   usedArticles: KnowledgeArticle[];
   requiresHumanHandoff: boolean;
+  offerHumanHandoff: boolean;
   handoffReason?: string;
   clarificationRequested: boolean;
   outOfScope: boolean;
@@ -50,18 +51,19 @@ export class MultiAgentOrchestrator {
     const generalist = allAgents.find((a) => a.slug === 'generalist') ?? allAgents[0];
     const specialists = allAgents.filter((a) => a.slug !== 'generalist');
 
-    // Passo 1: Avaliação dedicada de escalonamento humano (pedido explícito, frustração alta,
-    // reclamação formal/ouvidoria, ação individual na conta ou falha repetida de atendimento anterior)
+    // Passo 1: Avaliação dedicada de escalonamento humano
+    // Só transfere imediatamente quando o aluno PEDE explicitamente ou CONFIRMA uma oferta anterior.
+    // Nos demais casos (frustração, reclamação, ação individual, falha repetida), PERGUNTA antes se deseja transferir.
     const escalation = evaluateHumanEscalation({
       studentMessage: params.studentMessage,
       history: params.history,
       sentiment: sentimentResult,
     });
 
-    if (escalation.shouldEscalate) {
+    if (escalation.action === 'immediate_transfer') {
       return {
         replyText:
-          'Entendi a sua situação e vou transferir seu atendimento agora mesmo para um atendente humano da equipe do Instituto Horizonte.\n\nSua conversa foi registrada com o status **Aguardando atendimento humano**. A partir deste momento, os assistentes digitais serão pausados nesta conversa para que nossa equipe humana dê continuidade diretamente com você. Caso queira complementar com mais informações enquanto aguarda, suas mensagens continuarão sendo registradas no histórico.',
+          'Perfeito! Estou transferindo seu atendimento agora mesmo para um atendente humano da equipe do Instituto Horizonte.\n\nSua conversa foi registrada com o status **Aguardando atendimento humano** e os assistentes digitais foram pausados neste atendimento para que nossa equipe dê continuidade diretamente com você. Caso queira deixar informações adicionais enquanto aguarda, suas mensagens continuarão salvas no histórico.',
         respondingAgent: generalist,
         routedBy: generalist.slug,
         intent: `escalonamento_${escalation.category}`,
@@ -69,6 +71,54 @@ export class MultiAgentOrchestrator {
         confidence: 0.96,
         usedArticles: [],
         requiresHumanHandoff: true,
+        offerHumanHandoff: false,
+        handoffReason: escalation.reason,
+        clarificationRequested: false,
+        outOfScope: false,
+        sentiment: sentimentResult.sentiment,
+        sentimentScore: sentimentResult.score,
+        sentimentMethod: sentimentResult.method,
+        sentimentRationale: sentimentResult.rationale,
+        frustrationLevel: sentimentResult.frustrationLevel,
+        aiMode: sentimentResult.method === 'gemini' ? 'gemini' : 'local-fallback',
+      };
+    }
+
+    if (escalation.action === 'decline_transfer') {
+      return {
+        replyText:
+          'Sem problemas! Continuamos por aqui no autoatendimento. Me conte como posso ajudar você agora ou sobre qual outro assunto deseja tirar dúvida.',
+        respondingAgent: generalist,
+        routedBy: generalist.slug,
+        intent: 'continuacao_sem_transferencia',
+        subject: escalation.subject,
+        confidence: 0.95,
+        usedArticles: [],
+        requiresHumanHandoff: false,
+        offerHumanHandoff: false,
+        clarificationRequested: true,
+        outOfScope: false,
+        sentiment: sentimentResult.sentiment,
+        sentimentScore: sentimentResult.score,
+        sentimentMethod: sentimentResult.method,
+        sentimentRationale: sentimentResult.rationale,
+        frustrationLevel: sentimentResult.frustrationLevel,
+        aiMode: sentimentResult.method === 'gemini' ? 'gemini' : 'local-fallback',
+      };
+    }
+
+    if (escalation.action === 'offer_transfer') {
+      return {
+        replyText:
+          'Entendo a importância da sua situação e quero garantir que você tenha o melhor suporte possível. Como este caso pode exigir análise direta da nossa equipe administrativa, **você gostaria que eu transferisse este atendimento para um atendente humano?**\n\n*(Se quiser ser transferido agora, basta responder **Sim**. Se preferir tentar resolver por aqui ou explicar mais detalhes, pode continuar escrevendo normalmente.)*',
+        respondingAgent: generalist,
+        routedBy: generalist.slug,
+        intent: `oferta_transferencia_${escalation.category}`,
+        subject: escalation.subject,
+        confidence: 0.9,
+        usedArticles: [],
+        requiresHumanHandoff: false,
+        offerHumanHandoff: true,
         handoffReason: escalation.reason,
         clarificationRequested: false,
         outOfScope: false,
@@ -91,7 +141,6 @@ export class MultiAgentOrchestrator {
       publishedArticles,
     });
 
-    // Consolida sentimento dando prioridade à análise dedicada (evita perder sinais negativos)
     const finalSentiment: SentimentLabel =
       sentimentResult.sentiment === 'negative'
         ? 'negative'
@@ -101,20 +150,21 @@ export class MultiAgentOrchestrator {
             ? sentimentResult.sentiment
             : routing.sentiment;
 
-    // Passo 3: Se o próprio roteador LLM sinalizou encaminhamento humano
+    // Passo 3: Se o roteador LLM sugerir handoff mas não foi pedido explícito, PERGUNTA antes se deseja transferir
     if (routing.requiresHumanHandoff) {
       return {
         replyText:
-          'Compreendo perfeitamente. Vou transferir sua conversa agora mesmo para o atendimento humano da equipe do Instituto Horizonte.\n\nSua conversa foi marcada como **Aguardando atendimento humano** e os assistentes digitais não enviarão novas respostas automáticas neste atendimento. Você ainda pode deixar informações adicionais aqui, que ficarão salvas para o atendente.',
+          'Analisei sua solicitação e acredito que nossa equipe humana poderá analisar este caso com mais segurança.\n\n**Deseja que eu transfira esta conversa para um atendente humano agora?** *(Responda **Sim** para confirmar a transferência ou me conte mais detalhes se preferir continuar por aqui.)*',
         respondingAgent: generalist,
         routedBy: generalist.slug,
         intent: routing.intent,
         subject: routing.subject,
         confidence: routing.confidence,
         usedArticles: [],
-        requiresHumanHandoff: true,
+        requiresHumanHandoff: false,
+        offerHumanHandoff: true,
         handoffReason:
-          routing.handoffReason || 'Solicitação encaminhada para atendimento humano pelo Agente Generalista.',
+          routing.handoffReason || 'Solicitação sugerida para atendimento humano pelo Agente Generalista.',
         clarificationRequested: false,
         outOfScope: false,
         sentiment: finalSentiment,
@@ -141,6 +191,7 @@ export class MultiAgentOrchestrator {
         confidence: routing.confidence,
         usedArticles: [],
         requiresHumanHandoff: false,
+        offerHumanHandoff: false,
         clarificationRequested: routing.requiresClarification,
         outOfScope: routing.outOfScope,
         sentiment: finalSentiment,
@@ -156,14 +207,15 @@ export class MultiAgentOrchestrator {
     const targetSpecialist = specialists.find((s) => s.slug === routing.targetAgent);
     if (!targetSpecialist || !targetSpecialist.isActive) {
       return {
-        replyText: `No momento, o agente especialista para o assunto **${routing.subject}** está temporariamente desativado na configuração da central. Encaminhei sua conversa para o atendimento humano e pausei as respostas automáticas neste atendimento.`,
+        replyText: `No momento, o agente especialista para o assunto **${routing.subject}** está temporariamente desativado na configuração da central.\n\n**Deseja que eu transfira sua conversa para um atendente humano?** *(Responda **Sim** para confirmar.)*`,
         respondingAgent: generalist,
         routedBy: generalist.slug,
         intent: routing.intent,
         subject: routing.subject,
         confidence: routing.confidence,
         usedArticles: [],
-        requiresHumanHandoff: true,
+        requiresHumanHandoff: false,
+        offerHumanHandoff: true,
         handoffReason: `Especialista "${routing.targetAgent}" inativo ou indisponível no painel administrativo.`,
         clarificationRequested: false,
         outOfScope: false,
@@ -192,6 +244,7 @@ export class MultiAgentOrchestrator {
       confidence: routing.confidence,
       usedArticles: specialistResult.usedArticles,
       requiresHumanHandoff: specialistResult.requiresHumanHandoff,
+      offerHumanHandoff: specialistResult.offerHumanHandoff,
       handoffReason: specialistResult.handoffReason,
       clarificationRequested: false,
       outOfScope: false,

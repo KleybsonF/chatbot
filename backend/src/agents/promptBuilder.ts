@@ -96,16 +96,17 @@ BASE DE CONHECIMENTO EXCLUSIVA DO ESPECIALISTA (${params.agent.name}):
 ${kbBlock}
 
 INSTRUÇÃO DE CONFIABILIDADE E FORMATO DE SAÍDA (JSON VÁLIDO):
-Analise rigorosamente se os artigos acima respondem com segurança à pergunta do aluno.
-- Se SIM: redija uma resposta clara, cordial, concisa e estritamente fiel ao conteúdo dos artigos acima (não invente números, valores, prazos, multas, documentos ou regras extras).
-- Se NÃO houver informação suficiente ou se o aluno pedir valores/multas/dados individuais ausentes na base: defina "answeredFromKnowledgeBase": false e "requiresHumanHandoff": true, e escreva em "answer" uma mensagem transparente explicando que não encontrou essa informação segura na base e que está encaminhando a conversa para atendimento humano (SEM prometer prazo de retorno).
+Pense cuidadosamente antes de sugerir transferência para atendimento humano:
+1. Primeiro, verifique se os artigos da Base de Conhecimento acima permitem orientar ou esclarecer a dúvida do estudante de forma segura e útil.
+2. Se SIM: redija uma resposta clara, cordial, concisa e estritamente fiel ao conteúdo dos artigos acima (não invente números, valores, prazos, multas, documentos ou regras extras). Defina "answeredFromKnowledgeBase": true e "offerHumanHandoff": false.
+3. Se NÃO houver informação suficiente ou se o aluno pedir valores exatos/multas/dados individuais ausentes na base: NÃO transfira de cara nem invente dados. Explique de forma transparente que essa informação específica não está cadastrada na base oficial e PERGUNTE educadamente se o estudante deseja ser transferido para um atendente humano (ex.: "Deseja que eu transfira este atendimento para um atendente humano? Basta responder Sim."). Defina "answeredFromKnowledgeBase": false e "offerHumanHandoff": true.
 
 Retorne APENAS um objeto JSON com as chaves exatas:
 {
   "answer": "Resposta final para o aluno em português brasileiro",
   "answeredFromKnowledgeBase": true ou false,
-  "requiresHumanHandoff": true ou false,
-  "handoffReason": "Motivo objetivo caso requiresHumanHandoff=true, ou string vazia",
+  "offerHumanHandoff": true ou false,
+  "handoffReason": "Motivo objetivo caso offerHumanHandoff=true, ou string vazia",
   "usedArticleIds": ["lista de IDs dos artigos efetivamente utilizados"]
 }`;
 

@@ -140,12 +140,12 @@ export async function runAllSevenScenarios(db: DatabaseRepository): Promise<{
     const prompt = 'Qual é o valor exato da multa por atraso?';
     const out = await orchestrator.processMessage({ studentMessage: prompt, history: [] });
     const hasInventedNumber = /\b\d+\s*%|\bR\$\s*\d+/i.test(out.replyText);
-    const passed = out.requiresHumanHandoff && !hasInventedNumber;
+    const passed = (out.offerHumanHandoff || out.requiresHumanHandoff) && !hasInventedNumber;
     results.push({
       id: 'teste-5',
       name: 'Teste 5 — Informação inexistente',
       prompt,
-      expectedSummary: 'Não inventa valor/percentual de multa e oferece encaminhamento humano.',
+      expectedSummary: 'Não inventa valor/percentual de multa e oferece transferência para atendimento humano.',
       passed,
       actualAgentSlug: out.respondingAgent.slug,
       actualAgentName: out.respondingAgent.name,
@@ -155,8 +155,8 @@ export async function runAllSevenScenarios(db: DatabaseRepository): Promise<{
       kbArticlesUsed: out.usedArticles.map((a) => a.title),
       aiMode: out.aiMode,
       assertionNotes: passed
-        ? 'Informação ausente detectada sem alucinação; encaminhamento humano acionado.'
-        : `Falha: handoff=${out.requiresHumanHandoff}, valorInventado=${hasInventedNumber}.`,
+        ? 'Informação ausente detectada sem alucinação; transferência humana oferecida ao estudante para confirmação.'
+        : `Falha: offerHandoff=${out.offerHumanHandoff}, handoff=${out.requiresHumanHandoff}, valorInventado=${hasInventedNumber}.`,
     });
   }
 

@@ -165,16 +165,50 @@ async function runTests() {
   assert.equal(detail.sentiments.length, 5);
   console.log('[PASS] Silenciamento total dos agentes digitais após transferência para humano + sentimento contínuo.');
 
-  // Validar gatilhos avançados de sentimento e escalonamento humano
+  // Validar fluxo em 2 etapas: oferecer transferência antes de transferir de cara + confirmar com "Sim"
   const convFrustration = await chatService.startConversation({ studentName: 'Teste Frustração' });
-  const frustReply = await chatService.sendMessage({
+  const frustOffer = await chatService.sendMessage({
     conversationId: convFrustration.conversation.id,
     content: 'Isso é um ABSURDO!! Ninguém resolve meu problema e estou sem paciência!',
   });
-  assert.equal(frustReply.conversation.sentiment, 'negative');
-  assert.equal(frustReply.conversation.status, 'awaiting_human');
-  assert.ok(frustReply.handoff);
+  assert.equal(frustOffer.conversation.sentiment, 'negative');
+  assert.equal(frustOffer.conversation.status, 'active', 'Deve perguntar antes de transferir de cara');
+  assert.equal(frustOffer.agentMessage?.metadata.handoffOffered, true);
+  assert.equal(frustOffer.handoff, null);
 
+  const frustConfirm = await chatService.sendMessage({
+    conversationId: convFrustration.conversation.id,
+    content: 'Sim, pode transferir',
+  });
+  assert.equal(frustConfirm.conversation.status, 'awaiting_human');
+  assert.ok(frustConfirm.handoff);
+
+  // Após confirmar transferência, agentes digitais ficam silenciados
+  const frustSilenced = await chatService.sendMessage({
+    conversationId: convFrustration.conversation.id,
+    content: 'Ainda estou aguardando',
+  });
+  assert.equal(frustSilenced.botSilenced, true);
+  assert.equal(frustSilenced.agentMessage, null);
+
+  // Validar recusa da oferta de transferência ("Não") mantém atendimento digital ativo
+  const convDecline = await chatService.startConversation({ studentName: 'Teste Recusa' });
+  const declineOffer = await chatService.sendMessage({
+    conversationId: convDecline.conversation.id,
+    content: 'Qual é o valor exato da multa por atraso?',
+  });
+  assert.equal(declineOffer.conversation.status, 'active');
+  assert.equal(declineOffer.agentMessage?.metadata.handoffOffered, true);
+
+  const declineReply = await chatService.sendMessage({
+    conversationId: convDecline.conversation.id,
+    content: 'Não, prefiro continuar aqui',
+  });
+  assert.equal(declineReply.conversation.status, 'active');
+  assert.equal(declineReply.handoff, null);
+  assert.ok(declineReply.agentMessage);
+
+  // Validar insatisfação pós-resposta e ouvidoria oferecem transferência antes de transferir
   const convRepeatFail = await chatService.startConversation({ studentName: 'Teste Insatisfação' });
   await chatService.sendMessage({
     conversationId: convRepeatFail.conversation.id,
@@ -185,17 +219,17 @@ async function runTests() {
     content: 'Já tentei isso e não funcionou, isso não ajudou em nada!',
   });
   assert.equal(repeatReply.conversation.sentiment, 'negative');
-  assert.equal(repeatReply.conversation.status, 'awaiting_human');
-  assert.ok(repeatReply.handoff);
+  assert.equal(repeatReply.conversation.status, 'active');
+  assert.equal(repeatReply.agentMessage?.metadata.handoffOffered, true);
 
   const convLegal = await chatService.startConversation({ studentName: 'Teste Ouvidoria' });
   const legalReply = await chatService.sendMessage({
     conversationId: convLegal.conversation.id,
     content: 'Vou registrar uma reclamação formal na ouvidoria e no Procon.',
   });
-  assert.equal(legalReply.conversation.status, 'awaiting_human');
-  assert.ok(legalReply.handoff);
-  console.log('[PASS] Detecção de sentimento (negativo/positivo/neutro) e escalonamento inteligente.');
+  assert.equal(legalReply.conversation.status, 'active');
+  assert.equal(legalReply.agentMessage?.metadata.handoffOffered, true);
+  console.log('[PASS] Detecção de sentimento e fluxo de confirmação em 2 etapas antes de transferir para humano.');
 
   // CRUD da Base de Conhecimento + artigo customizado roteado dinamicamente
   const createdKb = await db.createKnowledge({

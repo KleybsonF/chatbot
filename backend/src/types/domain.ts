@@ -84,6 +84,9 @@ export interface MessageMetadata {
   kbArticleTitles?: string[];
   aiMode?: AIMode;
   handoffTriggered?: boolean;
+  handoffOffered?: boolean;
+  offeredHandoffSubject?: string;
+  offeredHandoffReason?: string;
   handoffId?: string;
   handoffReason?: string;
   clarificationRequested?: boolean;

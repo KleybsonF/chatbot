@@ -427,6 +427,7 @@ export function buildLocalSpecialistResponse(params: {
   answer: string;
   answeredFromKnowledgeBase: boolean;
   requiresHumanHandoff: boolean;
+  offerHumanHandoff: boolean;
   handoffReason: string;
   usedArticleIds: string[];
 } {
@@ -436,9 +437,10 @@ export function buildLocalSpecialistResponse(params: {
       `Informação solicitada não encontrada na base de conhecimento da categoria do ${params.agent.name}.`;
 
     return {
-      answer: `Não encontrei essa informação específica cadastrada na base oficial da área de **${params.agent.specialty}** do Instituto Horizonte. Para evitar repassar qualquer dado impreciso, estou encaminhando seu atendimento para um atendente humano da equipe responsável.\n\nSua conversa foi registrada com o status **Aguardando atendimento humano** para que nossa equipe possa analisar o seu caso com segurança.`,
+      answer: `Não encontrei essa informação específica cadastrada na base oficial da área de **${params.agent.specialty}** do Instituto Horizonte, e prefiro não repassar nenhum dado impreciso.\n\n**Deseja que eu transfira este atendimento para um atendente humano** da equipe responsável para verificar isso com segurança? *(Basta responder **Sim** para transferir ou me enviar outra dúvida.)*`,
       answeredFromKnowledgeBase: false,
-      requiresHumanHandoff: true,
+      requiresHumanHandoff: false,
+      offerHumanHandoff: true,
       handoffReason: reason,
       usedArticleIds: [],
     };
@@ -464,6 +466,7 @@ export function buildLocalSpecialistResponse(params: {
     answer,
     answeredFromKnowledgeBase: true,
     requiresHumanHandoff: false,
+    offerHumanHandoff: false,
     handoffReason: '',
     usedArticleIds,
   };
